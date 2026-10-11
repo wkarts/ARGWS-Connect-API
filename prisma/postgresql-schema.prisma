@@ -83,7 +83,7 @@ model StorageCleanupPolicy {
   id                    Int       @id
   enabled               Boolean   @default(true)
   statusRetentionHours  Int       @default(24)
-  runEveryHours         Int       @default(24)
+  runEveryHours         Int       @default(1)
   orphanCleanupEnabled  Boolean   @default(false)
   orphanRetentionHours  Int       @default(24)
   rules                 Json?       @db.JsonB

@@ -2,7 +2,7 @@ CREATE TABLE "StorageCleanupPolicy" (
   "id" INTEGER NOT NULL,
   "enabled" BOOLEAN NOT NULL DEFAULT true,
   "statusRetentionHours" INTEGER NOT NULL DEFAULT 24,
-  "runEveryHours" INTEGER NOT NULL DEFAULT 24,
+  "runEveryHours" INTEGER NOT NULL DEFAULT 1,
   "orphanCleanupEnabled" BOOLEAN NOT NULL DEFAULT false,
   "orphanRetentionHours" INTEGER NOT NULL DEFAULT 24,
   "rules" JSONB,

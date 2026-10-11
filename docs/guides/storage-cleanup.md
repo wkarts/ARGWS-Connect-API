@@ -12,7 +12,7 @@ Atenção: a contagem de uso do bucket e a contagem de mídia gerenciada medem e
 
 - A política é persistida em \`StorageCleanupPolicy\` (PostgreSQL e MySQL).
 - Default: \`enabled=true\`, \`statusRetentionHours=24\`, \`runEveryHours=24\`.
-- A verificação de agendamento ocorre a cada cinco minutos; a exclusão considera somente o período vencido. Não significa apagar automaticamente mensagens normais, vídeos, imagens e documentos com 24 horas.
+- A execução padrão é horária para aproximar a retenção real de 24 horas (sem aguardar outro dia inteiro). A verificação de agendamento ocorre a cada cinco minutos; a exclusão considera somente o período vencido. Não significa apagar automaticamente mensagens normais, vídeos, imagens e documentos com 24 horas.
 - Retenção menor do que 24 horas não é aceita para a rotina automática de status, evitando apagar publicações ainda dentro de sua vida útil.
 - Os registros de \`status@broadcast\` usam o mecanismo preexistente de retenção, incluindo a distinção entre status recebido e publicado pelo Manager.
 - A política armazena o próximo horário e utiliza um lease no banco para evitar execução paralela entre réplicas do servidor.

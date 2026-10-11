@@ -238,6 +238,15 @@ jobs:
             --to-schema-datamodel "${speech_baseline_schema}" \
             --script --output "${speech_baseline_root}/drift-before.sql"
           npx --no-install prisma db execute --schema "${speech_baseline_schema}" --file "${speech_upgrade_sql}"
+          # Keep the immutable speech upgrade check meaningful when subsequent, independent
+          # migrations add tables to the current schema. Apply every later SQL migration
+          # in timestamp order before comparing full-schema drift.
+          for sql in prisma/${DATABASE_PROVIDER}-migrations/*/migration.sql; do
+            migration_name="$(basename "$(dirname "${sql}")")"
+            if [[ "${migration_name}" > "20261007193000_speech_durable_pool" ]]; then
+              npx --no-install prisma db execute --schema "${speech_baseline_schema}" --file "${sql}"
+            fi
+          done
           npx --no-install prisma migrate diff \
             --from-schema-datasource "${speech_baseline_schema}" \
             --to-schema-datamodel "${speech_current_schema}" \

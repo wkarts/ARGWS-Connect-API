@@ -311,7 +311,7 @@ onMounted(reload)
           <PanelCard title="Retenção e proteção" description="A limpeza segura não interfere em mídias normais de mensagens.">
             <div class="storage-policy-status"><span class="storage-status-dot" :class="{ off: !policy?.enabled }"></span><div><strong>{{ policy?.enabled ? 'Plano automático ativo' : 'Plano automático desativado' }}</strong><small>Padrão de 24 horas para status/broadcast</small></div></div>
             <div class="storage-policy-stat"><span>Retenção de status</span><b>{{ policy?.statusRetentionHours || 24 }} horas</b></div>
-            <div class="storage-policy-stat"><span>Periodicidade</span><b>{{ policy?.runEveryHours || 24 }} horas</b></div>
+            <div class="storage-policy-stat"><span>Periodicidade</span><b>{{ policy?.runEveryHours || 1 }} horas</b></div>
             <div class="storage-policy-stat"><span>Última execução</span><b>{{ stamp(policy?.lastRunAt) }}</b></div>
             <div class="storage-policy-stat"><span>Próxima execução</span><b>{{ stamp(policy?.nextRunAt) }}</b></div>
             <div class="storage-policy-stat"><span>Limpeza de órfãos</span><b>{{ policy?.orphanCleanupEnabled ? 'Habilitada' : 'Desativada' }}</b></div>
