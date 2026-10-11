@@ -30,7 +30,7 @@ function readApplicationVersion(): string {
 const applicationVersion = readApplicationVersion();
 
 function managerRuntimeConfig(embedding: ManagerFramePolicy = managerFramePolicy(), featureOverrides: Record<string, boolean> = {}) {
-  return {
+  const base = {
     compatibility: 'current',
     apiBaseUrl: process.env.MANAGER_API_BASE_URL?.trim() || '',
     serviceBasePath: '/manager-api/v1',
@@ -38,8 +38,9 @@ function managerRuntimeConfig(embedding: ManagerFramePolicy = managerFramePolicy
     authMode: process.env.MANAGER_AUTH_MODE === 'account' ? 'account' : 'access-code',
     appVersion: applicationVersion,
     embedding,
-    features: { ...managerFeatures(), traccar: traccarManagerPortalEnabled(), ...featureOverrides },
+    features: { ...managerFeatures(), traccar: traccarManagerPortalEnabled() },
   };
+  return { ...base, features: { ...base.features, ...featureOverrides } };
 }
 
 export class ViewsRouter extends RouterBroker {
