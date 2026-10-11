@@ -57,6 +57,28 @@ export class ManagerOptionalServicesService {
     private readonly speech: TranscriptionService,
   ) {}
 
+  /** Reconcile only explicit policies after a full host/stack reboot. Legacy
+   * installations without a saved policy retain the previously selected profiles.
+   * Operations are serialized so JVM services never cold-start together here. */
+  public async reconcile(): Promise<void> {
+    const rows: Setting[] = await this.delegate.findMany();
+    for (const row of rows) {
+      if (!CATALOG[row.service]?.changeable || this.inFlight.has(row.service)) continue;
+      if (row.service === 'transcription' && !row.enabled && await this.usage(row.service) > 0) continue;
+      this.inFlight.add(row.service);
+      try {
+        const actual = await serviceControlClient.status(row.service);
+        if (actual.active !== Boolean(row.enabled)) {
+          await serviceControlClient.transition(row.service, row.enabled ? 'start' : 'stop');
+        }
+      } catch {
+        // An offline host agent must never turn an API restart into a failure.
+      } finally {
+        this.inFlight.delete(row.service);
+      }
+    }
+  }
+
   private get delegate(): any {
     return (this.prisma as any).managerOptionalServiceSetting;
   }
