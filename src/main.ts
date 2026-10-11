@@ -3,6 +3,7 @@ import { PrismaRepository } from '@api/repository/repository.service';
 import { HttpStatus, router } from '@api/routes/index.router';
 import {
   eventManager,
+  managerStorageService,
   statusBroadcastRetentionService,
   transcriptionService,
   videoMediaService,
@@ -177,7 +178,8 @@ async function bootstrap() {
 
   server.listen(httpServer.PORT, () => logger.log(httpServer.TYPE.toUpperCase() + ' - ON: ' + httpServer.PORT));
 
-  statusBroadcastRetentionService.start();
+  // Durable policy and leader lease replace the unconditional fixed-timer pruning.
+  managerStorageService.startScheduler((retentionSeconds) => statusBroadcastRetentionService.prune(retentionSeconds));
 
   initWA().catch((error) => {
     logger.error(error);

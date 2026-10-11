@@ -60,6 +60,41 @@ enum DifyBotType {
   workflow
 }
 
+model StorageCleanupExecution {
+  id          String    @id @db.VarChar(64)
+  scope       String    @db.VarChar(16)
+  instanceId  String?   @db.VarChar(191)
+  resource    String    @db.VarChar(100)
+  mode        String    @db.VarChar(20)
+  status      String    @db.VarChar(20)
+  requested   Int       @default(0)
+  removed     Int       @default(0)
+  skipped     Int       @default(0)
+  failed      Int       @default(0)
+  freedBytes  BigInt    @default(0)
+  createdAt   DateTime  @default(now()) @db.Timestamp(3)
+  finishedAt  DateTime? @db.Timestamp(3)
+
+  @@index([createdAt])
+  @@index([resource, createdAt])
+}
+
+model StorageCleanupPolicy {
+  id                    Int       @id
+  enabled               Boolean   @default(true)
+  statusRetentionHours  Int       @default(24)
+  runEveryHours         Int       @default(1)
+  orphanCleanupEnabled  Boolean   @default(false)
+  orphanRetentionHours  Int       @default(24)
+  rules                 Json?
+  version               Int       @default(1)
+  lastRunAt             DateTime? @db.Timestamp(3)
+  nextRunAt             DateTime? @db.Timestamp(3)
+  leaseUntil            DateTime? @db.Timestamp(3)
+  createdAt             DateTime  @default(now()) @db.Timestamp(3)
+  updatedAt             DateTime  @updatedAt @db.Timestamp(3)
+}
+
 model ManagerEmbeddingSetting {
   id             Int      @id
   configured     Boolean  @default(false)

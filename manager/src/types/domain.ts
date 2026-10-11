@@ -122,6 +122,41 @@ export type SpeechHealth = {
   } | null
 }
 
+
+export type StorageCleanupRule = {
+  resource: string
+  enabled: boolean
+  retentionHours: number
+  allowReferencedMedia: boolean
+}
+export type StorageCleanupPolicy = {
+  version: number
+  enabled: boolean
+  statusRetentionHours: number
+  runEveryHours: number
+  orphanCleanupEnabled: boolean
+  orphanRetentionHours: number
+  rules: StorageCleanupRule[]
+  lastRunAt: string | null
+  nextRunAt: string | null
+  updatedAt: string | null
+}
+export type StorageCleanupExecution = {
+  id: string
+  scope: string
+  instanceId?: string | null
+  resource: string
+  mode: string
+  status: string
+  requested: number
+  removed: number
+  skipped: number
+  failed: number
+  freedBytes: number
+  createdAt: string
+  finishedAt?: string | null
+}
+
 export type ManagerStorageOverview = {
   enabled: boolean
   bucket: string | null
