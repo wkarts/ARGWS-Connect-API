@@ -118,8 +118,9 @@ export class ManagerOptionalServicesService {
         this.events.nats.natsClient = null;
         if (connection) await connection.drain().catch(() => undefined);
       }
-    } else if (id === 'transcription' && enabled) {
-      await this.speech.init();
+    } else if (id === 'transcription') {
+      if (enabled) await this.speech.init();
+      else await this.speech.shutdown();
     }
   }
 
