@@ -98,7 +98,12 @@ async function bootstrap() {
         }
         const webhook = configService.get<Webhook>('WEBHOOK');
 
-        if (!expectedMissingInstance && webhook.EVENTS.ERRORS_WEBHOOK && webhook.EVENTS.ERRORS_WEBHOOK != '' && webhook.EVENTS.ERRORS) {
+        if (
+          !expectedMissingInstance &&
+          webhook.EVENTS.ERRORS_WEBHOOK &&
+          webhook.EVENTS.ERRORS_WEBHOOK != '' &&
+          webhook.EVENTS.ERRORS
+        ) {
           const tzoffset = new Date().getTimezoneOffset() * 60000; //offset in milliseconds
           const localISOTime = new Date(Date.now() - tzoffset).toISOString();
           const now = localISOTime;
