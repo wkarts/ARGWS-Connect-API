@@ -8,6 +8,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import { connect } from '@/services/connect'
 import { eventOptions, instanceConfigDefinitions } from '@/services/integration-definitions'
 import { friendlyError } from '@/services/errors'
+import { featureEnabled } from '@/config/runtime'
 import type { InstanceConfigKey } from '@/types/domain'
 
 const route = useRoute()
@@ -24,7 +25,8 @@ const headersText = ref('{}')
 const targetHeaders = ref<string[]>([])
 const ignoreText = ref('')
 
-const keys = Object.keys(instanceConfigDefinitions) as InstanceConfigKey[]
+const keys = computed(() => (Object.keys(instanceConfigDefinitions) as InstanceConfigKey[])
+  .filter((key) => !['kafka', 'nats'].includes(key) || featureEnabled(key, false)))
 const selectedDefinition = computed(() => instanceConfigDefinitions[selected.value])
 const isEvent = computed(() => ['webhook','websocket','rabbitmq','nats','sqs','kafka','pusher'].includes(selected.value))
 const missingRequirement = computed(() => {
