@@ -3,6 +3,8 @@ name: ${COMPOSE_PROJECT_NAME:-argws-connect-api-dev}
 services:
   api:
     environment:
+    cpu_shares: 1024
+    stop_grace_period: 120s
       SPEECH_ENGINE: ${SPEECH_ENGINE:-whisper.cpp}
       SPEECH_S3_BUCKET_NAME: ${SPEECH_S3_BUCKET_NAME:-}
       SPEECH_ENABLED: ${SPEECH_ENABLED:-${TRANSCRIPTION_ENABLED:-false}}
@@ -53,6 +55,7 @@ services:
     volumes:
       - ${ARGWS_CONNECT_INSTANCES_DATA_PATH:-./volumes/instances}:/argws-connect/instances
       - ${SPEECH_MODELS_HOST_PATH:-./models}:/models
+      - ${ARGWS_CONNECT_SERVICE_CONTROL_DATA_PATH:-./volumes/service-control}:/run/connect-service-control:ro
     networks:
       - argws-connect-dev-net
     env_file:
