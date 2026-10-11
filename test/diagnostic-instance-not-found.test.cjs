@@ -196,6 +196,6 @@ test('the installed production router authenticates before any existence lookup'
   assert.match(code, /const guards = \[authGuard\['apikey'\], instanceExistsGuard, instanceLoggedGuard, findHubChannelBoundary\]/);
   const main = fs.readFileSync(path.join(root, 'src/main.ts'), 'utf8');
   assert.match(main, /if \(!expectedMissingInstance\) \{\s*diagnostics\.record/);
-  assert.match(main, /if \(!expectedMissingInstance && webhook\.EVENTS\.ERRORS_WEBHOOK/);
+  assert.match(main, /if \(\s*!expectedMissingInstance\s*&&\s*webhook\.EVENTS\.ERRORS_WEBHOOK/);
   assert.match(main, /code: 'INSTANCE_NOT_FOUND'/);
 });
