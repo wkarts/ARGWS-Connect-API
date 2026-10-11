@@ -1,0 +1,53 @@
+name: Optional services formatting (temporary branch only)
+
+on:
+  push:
+    branches:
+      - fix/optional-services-lifecycle-20261011
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    if: github.repository == 'wkarts/ARGWS-Connect-API'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Format only modified optional-service TypeScript files
+        run: |
+          npx eslint --fix \
+            src/api/services/manager-optional-services.service.ts \
+            src/api/services/service-control-client.ts \
+            src/api/routes/manager-optional-services.router.ts \
+            src/api/routes/view.router.ts \
+            src/api/routes/index.router.ts \
+            src/api/server.module.ts \
+            src/api/integrations/event/kafka/kafka.controller.ts \
+            src/api/integrations/event/rabbitmq/rabbitmq.controller.ts \
+            src/api/services/transcription.service.ts \
+            src/main.ts
+      - name: Commit only formatting changes to this draft branch
+        run: |
+          git add -- src/api/services/manager-optional-services.service.ts src/api/services/service-control-client.ts \
+            src/api/routes/manager-optional-services.router.ts src/api/routes/view.router.ts \
+            src/api/routes/index.router.ts src/api/server.module.ts \
+            src/api/integrations/event/kafka/kafka.controller.ts \
+            src/api/integrations/event/rabbitmq/rabbitmq.controller.ts \
+            src/api/services/transcription.service.ts src/main.ts
+          if git diff --cached --quiet; then
+            echo 'Already formatted.'
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'style: format optional-service implementation (CI)'
+            git push origin HEAD:fix/optional-services-lifecycle-20261011
+          fi
