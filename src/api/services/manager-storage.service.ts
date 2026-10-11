@@ -141,8 +141,174 @@ export class ManagerStorageService {
   private readonly logger = new Logger(ManagerStorageService.name);
   private readonly plans = new Map<string, CleanupPlan>();
   private running = false;
+  private scheduler?: NodeJS.Timeout;
+  private scheduling = false;
 
   constructor(private readonly prismaRepository: StorageRepository) {}
+
+
+  /** Persisted, optimistic-lock policy. Automatic deletion defaults ONLY to expired status. */
+  public async cleanupPolicy() {
+    const delegate = (this.prismaRepository as any).storageCleanupPolicy;
+    const row = await delegate.upsert({
+      where: { id: 1 },
+      create: { id: 1 },
+      update: {},
+    });
+    return {
+      version: row.version,
+      enabled: row.enabled,
+      statusRetentionHours: row.statusRetentionHours,
+      runEveryHours: row.runEveryHours,
+      orphanCleanupEnabled: row.orphanCleanupEnabled,
+      orphanRetentionHours: row.orphanRetentionHours,
+      rules: Array.isArray(row.rules) ? row.rules : [],
+      lastRunAt: row.lastRunAt,
+      nextRunAt: row.nextRunAt,
+      updatedAt: row.updatedAt,
+    };
+  }
+
+  public async saveCleanupPolicy(input: any) {
+    if (!input || !Number.isInteger(input.version) || typeof input.enabled !== 'boolean' ||
+        typeof input.orphanCleanupEnabled !== 'boolean') {
+      throw new ManagerStorageError('Política de armazenamento inválida.', 400);
+    }
+    const bounded = (value: unknown, max: number) => Number.isInteger(value) && Number(value) >= 24 && Number(value) <= max;
+    if (!bounded(input.statusRetentionHours, 24 * 3650) ||
+        !Number.isInteger(input.runEveryHours) || input.runEveryHours < 1 || input.runEveryHours > 720 ||
+        !bounded(input.orphanRetentionHours, 24 * 3650) ||
+        !Array.isArray(input.rules) || input.rules.length > 30) {
+      throw new ManagerStorageError('Periodicidade ou regras inválidas. A retenção automática mínima é de 24 horas.', 400);
+    }
+    const rules: Array<{ resource: string; enabled: boolean; retentionHours: number; allowReferencedMedia: boolean }> = [];
+    const seen = new Set<string>();
+    for (const candidate of input.rules) {
+      const resource = String(candidate?.resource || '').trim().toLowerCase();
+      if (!/^[a-z0-9_-]{1,100}$/.test(resource) || ['all', 'status-broadcast', 'untracked'].includes(resource) ||
+          seen.has(resource) || typeof candidate?.enabled !== 'boolean' ||
+          typeof candidate?.allowReferencedMedia !== 'boolean' || !bounded(candidate?.retentionHours, 24 * 3650)) {
+        throw new ManagerStorageError('Regra por recurso inválida ou duplicada.', 400);
+      }
+      seen.add(resource);
+      if (candidate.enabled && candidate.allowReferencedMedia &&
+          input.confirmation !== 'ATIVAR EXCLUSAO AUTOMATICA') {
+        throw new ManagerStorageError('Confirme ATIVAR EXCLUSAO AUTOMATICA para mídias ainda referenciadas.', 400);
+      }
+      rules.push({
+        resource, enabled: candidate.enabled, retentionHours: candidate.retentionHours,
+        allowReferencedMedia: candidate.allowReferencedMedia,
+      });
+    }
+    const delegate = (this.prismaRepository as any).storageCleanupPolicy;
+    const updated = await delegate.updateMany({
+      where: { id: 1, version: input.version },
+      data: {
+        enabled: input.enabled,
+        statusRetentionHours: input.statusRetentionHours,
+        runEveryHours: input.runEveryHours,
+        orphanCleanupEnabled: input.orphanCleanupEnabled,
+        orphanRetentionHours: input.orphanRetentionHours,
+        rules,
+        nextRunAt: null,
+        version: { increment: 1 },
+      },
+    });
+    if (Number(updated?.count || 0) !== 1) {
+      throw new ManagerStorageError('A política foi alterada por outra sessão. Atualize antes de salvar.', 409);
+    }
+    return this.cleanupPolicy();
+  }
+
+  /**
+   * Multi-process scheduler: the database lease elects at most one executor.
+   * Keep the timer unref'd; S3/SQL failures never block API startup.
+   */
+  public startScheduler(statusPrune: (retentionSeconds: number) => Promise<void>) {
+    if (this.scheduler || process.env.STORAGE_CLEANUP_SCHEDULER_ENABLED === 'false') return;
+    const tick = () => void this.runScheduledCleanup(statusPrune).catch(() => {
+      this.logger.warn('Falha isolada no agendamento de retenção. O próximo ciclo tentará novamente.');
+    });
+    this.scheduler = setInterval(tick, 5 * 60_000);
+    this.scheduler.unref?.();
+    const initial = setTimeout(tick, 15_000);
+    initial.unref?.();
+  }
+
+  public async runScheduledCleanup(statusPrune: (retentionSeconds: number) => Promise<void>) {
+    if (this.scheduling || !minioEnabled()) return;
+    this.scheduling = true;
+    const delegate = (this.prismaRepository as any).storageCleanupPolicy;
+    const now = new Date();
+    const leaseUntil = new Date(Date.now() + 30 * 60_000);
+    let claimed = false;
+    let intervalHours = 24;
+    let incomplete = false;
+    try {
+      const policy = await this.cleanupPolicy();
+      if (!policy.enabled || (policy.nextRunAt && new Date(policy.nextRunAt) > now)) return;
+      intervalHours = policy.runEveryHours;
+      const claim = await delegate.updateMany({
+        where: {
+          id: 1, enabled: true, version: policy.version,
+          AND: [
+            { OR: [{ nextRunAt: null }, { nextRunAt: { lte: now } }] },
+            { OR: [{ leaseUntil: null }, { leaseUntil: { lte: now } }] },
+          ],
+        },
+        data: { leaseUntil },
+      });
+      if (Number(claim?.count || 0) !== 1) return;
+      claimed = true;
+
+      // Existing status handler preserves WhatsApp's published-status lifecycle.
+      await statusPrune(policy.statusRetentionHours * 3600);
+      const rules = [
+        ...(policy.orphanCleanupEnabled
+          ? [{ resource: 'untracked', retentionHours: policy.orphanRetentionHours, allowReferencedMedia: false }]
+          : []),
+        ...policy.rules.filter((rule: any) => rule.enabled === true &&
+          rule.allowReferencedMedia === true),
+      ];
+      for (const rule of rules) {
+        let budget = 1500;
+        while (budget > 0) {
+          const preview = await this.cleanupPreview({
+            scope: 'global', resource: rule.resource,
+            olderThanDays: Math.ceil(rule.retentionHours / 24), limit: Math.min(budget, 100),
+          });
+          if (!preview.count) break;
+          const result = await this.cleanup({
+            planId: preview.planId, confirm: true, confirmation: 'LIMPAR TUDO',
+          });
+          if (result.failed || result.skipped || result.removed === 0) {
+            incomplete = true;
+            break;
+          }
+          budget -= result.removed;
+          if (preview.remaining > 0 && budget <= 0) incomplete = true;
+        }
+      }
+      this.logger.info('Retenção programada executada (modo protegido e por regras explícitas).');
+    } catch (error) {
+      incomplete = true;
+      this.logger.warn('Retenção automática adiada por indisponibilidade ou falha de execução.');
+      throw error;
+    } finally {
+      this.scheduling = false;
+      if (claimed) {
+        const nextRunAt = new Date(Date.now() + (incomplete ? 5 / 60 : intervalHours) * 3600_000);
+        try {
+          await delegate.updateMany({
+            where: { id: 1, leaseUntil },
+            data: { leaseUntil: null, lastRunAt: new Date(), nextRunAt },
+          });
+        } catch {
+          this.logger.warn('Não foi possível registrar o próximo agendamento de retenção.');
+        }
+      }
+    }
+  }
 
   public async overview(instanceId?: string): Promise<ManagerStorageOverview> {
     const snapshot = await this.snapshot();

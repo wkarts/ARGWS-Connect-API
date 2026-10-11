@@ -39,7 +39,7 @@ export class StatusBroadcastRetentionService {
     void this.prune();
   }
 
-  public async prune() {
+  public async prune(retentionSeconds = STATUS_BROADCAST_TTL_SECONDS) {
     if (this.pruning) return;
 
     this.pruning = true;
@@ -48,7 +48,7 @@ export class StatusBroadcastRetentionService {
 
     try {
       const enabledInstances = await this.getEnabledInstances();
-      const expiresBefore = Math.floor(Date.now() / 1000) - STATUS_BROADCAST_TTL_SECONDS;
+      const expiresBefore = Math.floor(Date.now() / 1000) - Math.max(STATUS_BROADCAST_TTL_SECONDS, retentionSeconds);
 
       let hasMoreMessages = true;
       while (hasMoreMessages) {
