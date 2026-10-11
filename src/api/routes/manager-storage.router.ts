@@ -25,9 +25,10 @@ export class ManagerStorageRouter {
           throw new ManagerStorageError('Paginação de execuções inválida.', 400);
         return Number(value);
       };
-      const until = req.query.until;
-      if (until !== undefined && typeof until !== 'string')
+      const untilValue = req.query.until;
+      if (untilValue !== undefined && typeof untilValue !== 'string')
         throw new ManagerStorageError('Janela de tempo inválida.', 400);
+      const until = typeof untilValue === 'string' ? untilValue : undefined;
       res.set('Cache-Control', 'no-store');
       res.json(await this.service.cleanupHistory({
         page: numeric(req.query.page, 1), limit: numeric(req.query.limit, 100),

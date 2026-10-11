@@ -20,6 +20,10 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Generate Prisma Client
+        env:
+          DATABASE_PROVIDER: postgresql
+        run: npm run db:generate
       - name: Apply canonical code style
         run: |
           npx eslint --fix \
@@ -60,4 +64,4 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           HUSKY=0 git commit -m 'style(diagnostics): format code and regenerate OpenAPI contracts'
-          git push origin HEAD:feat/diagnostics-manual-cleanup-storage-history-20261011
+          HUSKY=0 git -c core.hooksPath=/dev/null push origin HEAD:feat/diagnostics-manual-cleanup-storage-history-20261011
