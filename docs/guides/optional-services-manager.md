@@ -68,6 +68,11 @@ Sem agente de host, as configurações não são gravadas como sucesso.
 ## Atualizações e rollback
 
 Atualize apenas containers modificados, evitando docker compose down.
+O comando administrativo `bash scripts/update-connect-stack.sh DIR_STACK PROJETO [SERVICO]`
+faz pull antecipado e recria somente o serviço escolhido, aguardando o
+healthcheck, com lock e verificação mínima de espaço em disco. Sem SERVICO,
+a ferramenta exige encontrar exatamente uma API no Compose. É uma operação
+manual do host, separada do controle de serviços opcionais do Manager.
 Não use down -v, system prune nem exclusão de volumes para alternar módulos.
 Na primeira ativação, o controlador faz pull apenas de imagens ausentes.
 Preserve .env, projetos, bind mounts, credenciais, sessões e bancos de dados.
