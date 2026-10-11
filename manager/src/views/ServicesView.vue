@@ -66,7 +66,7 @@ onMounted(reload)
 
     <div class="service-note">
       <AppIcon name="shield" :size="18" />
-      <span>O controle Docker é executado por um agente restrito instalado no host, nunca pelo navegador. O Manager não recebe acesso ao Docker nem edita volumes ou credenciais.</span>
+      <span>O controle Docker é executado por um agente restrito instalado no host, nunca pelo navegador. O painel não recebe acesso ao Docker nem edita volumes ou credenciais.</span>
     </div>
     <div v-if="error" class="alert error">{{ error }}</div>
     <div v-if="loading" class="cards-skeleton"></div>
