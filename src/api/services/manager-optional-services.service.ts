@@ -139,9 +139,11 @@ export class ManagerOptionalServicesService {
     const rows: Setting[] = await this.delegate.findMany();
     const overrides = new Map(rows.map((row) => [row.service, Boolean(row.enabled)]));
     return Object.fromEntries(['kafka', 'nats', 'traccar', 'transcription'].map((id) => [
-      id, overrides.has(id as OptionalServiceId)
-        ? overrides.get(id as OptionalServiceId)!
-        : envEnabled(id as OptionalServiceId),
+      id, id === 'traccar' && process.env.TRACCAR_MODE === 'external'
+        ? false
+        : overrides.has(id as OptionalServiceId)
+          ? overrides.get(id as OptionalServiceId)!
+          : envEnabled(id as OptionalServiceId),
     ]));
   }
 
@@ -161,7 +163,8 @@ export class ManagerOptionalServicesService {
       return {
         id, title: CATALOG[id].title, description: CATALOG[id].description,
         configured: Boolean(policy), enabled, version: policy?.version || 1,
-        manageable: CATALOG[id].changeable && Boolean(actual),
+        manageable: CATALOG[id].changeable && Boolean(actual) &&
+          !(id === 'traccar' && process.env.TRACCAR_MODE === 'external'),
         status: !actual ? 'unmanaged' : !actual.active ? 'inactive' : actual.healthy ? 'active' : 'degraded',
         healthy: actual ? actual.healthy : null,
         components: actual?.components || [], warnings,
@@ -179,6 +182,8 @@ export class ManagerOptionalServicesService {
       throw new OptionalServicesError('Serviço desconhecido.', 404);
     const id = input.service as OptionalServiceId;
     if (!CATALOG[id].changeable) throw new OptionalServicesError('Alteração exige migração administrada.', 409);
+    if (id === 'traccar' && process.env.TRACCAR_MODE === 'external')
+      throw new OptionalServicesError('O Traccar externo é gerenciado pela configuração existente da integração.', 409);
     if (typeof input.enabled !== 'boolean' || typeof input.version !== 'number' || !Number.isInteger(input.version) || input.version < 1)
       throw new OptionalServicesError('Estado ou versão inválidos.');
     if (this.inFlight.has(id)) throw new OptionalServicesError('Operação já em andamento.', 409);
