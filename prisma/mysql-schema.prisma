@@ -95,6 +95,14 @@ model StorageCleanupPolicy {
   updatedAt             DateTime  @updatedAt @db.Timestamp(3)
 }
 
+model ManagerOptionalServiceSetting {
+  service   String   @id @db.VarChar(32)
+  enabled   Boolean  @default(false)
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @db.Timestamp(3)
+  updatedAt DateTime @updatedAt @db.Timestamp(3)
+}
+
 model ManagerEmbeddingSetting {
   id             Int      @id
   configured     Boolean  @default(false)
