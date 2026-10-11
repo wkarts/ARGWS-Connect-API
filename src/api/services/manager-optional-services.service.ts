@@ -165,8 +165,6 @@ export class ManagerOptionalServicesService {
       const prior = row ? Boolean(row.enabled) : envEnabled(id);
       const version = row?.version || 1;
       if (version !== input.version) throw new OptionalServicesError('Estado desatualizado. Recarregue.', 409);
-      if (prior === input.enabled) return (await this.listing()).find((entry) => entry.id === id)!;
-
       // Confirm effect on configured instances; speech in-flight jobs are never discarded.
       if (!input.enabled) {
         const consumers = await this.usage(id);
@@ -185,6 +183,9 @@ export class ManagerOptionalServicesService {
       catch { throw new OptionalServicesError('Controlador seguro do host indisponível.', 503); }
 
       const desired = input.enabled;
+      if (prior === desired && observed.active === desired) {
+        return (await this.listing()).find((entry) => entry.id === id)!;
+      }
       if (observed.active !== desired) {
         try {
           observed = await serviceControlClient.transition(id, desired ? 'start' : 'stop');
@@ -195,6 +196,10 @@ export class ManagerOptionalServicesService {
       if (observed.active !== desired || (desired && !observed.healthy))
         throw new OptionalServicesError('O serviço não atingiu o estado solicitado. Nenhuma preferência foi gravada.', 503);
 
+      if (prior === desired) {
+        await this.emitLocalState(id, desired).catch(() => undefined);
+        return (await this.listing()).find((entry) => entry.id === id)!;
+      }
       try {
         if (row) {
           const updated = await this.delegate.updateMany({
