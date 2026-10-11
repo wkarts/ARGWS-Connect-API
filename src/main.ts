@@ -22,7 +22,7 @@ import express, { json, NextFunction, Request, Response, urlencoded } from 'expr
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-import { observeDiagnostics } from './diagnostics/diagnostic-http';
+import { isExpectedInstanceNotFound, observeDiagnostics } from './diagnostics/diagnostic-http';
 import { diagnostics } from './diagnostics/diagnostics.service';
 
 async function initWA() {
@@ -92,10 +92,13 @@ async function bootstrap() {
   app.use(
     (err: Error, req: Request, res: Response, next: NextFunction) => {
       if (err) {
-        diagnostics.record({ code: 'runtime.error', component: 'http', error: err });
+        const expectedMissingInstance = isExpectedInstanceNotFound(err, res);
+        if (!expectedMissingInstance) {
+          diagnostics.record({ code: 'runtime.error', component: 'http', error: err });
+        }
         const webhook = configService.get<Webhook>('WEBHOOK');
 
-        if (webhook.EVENTS.ERRORS_WEBHOOK && webhook.EVENTS.ERRORS_WEBHOOK != '' && webhook.EVENTS.ERRORS) {
+        if (!expectedMissingInstance && webhook.EVENTS.ERRORS_WEBHOOK && webhook.EVENTS.ERRORS_WEBHOOK != '' && webhook.EVENTS.ERRORS) {
           const tzoffset = new Date().getTimezoneOffset() * 60000; //offset in milliseconds
           const localISOTime = new Date(Date.now() - tzoffset).toISOString();
           const now = localISOTime;
@@ -136,6 +139,7 @@ async function bootstrap() {
         return res.status(err['status'] || 500).json({
           status: err['status'] || 500,
           error: err['error'] || 'Internal Server Error',
+          ...(expectedMissingInstance ? { code: 'INSTANCE_NOT_FOUND' } : {}),
           response: {
             message: err['message'] || 'Internal Server Error',
           },

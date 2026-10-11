@@ -4,6 +4,7 @@ import { DiagnosticCategory, DiagnosticCode, DiagnosticEvent, DiagnosticLevel } 
 
 const CATALOG: Record<DiagnosticCode, [DiagnosticCategory, string]> = {
   'http.request': ['http', 'Requisição HTTP concluída.'],
+  'instance.not_found': ['connection', 'Instância solicitada não encontrada.'],
   'webhook.delivery': ['http', 'Tentativa de entrega de webhook registrada.'],
   'runtime.started': ['runtime', 'Serviço de diagnóstico iniciado.'],
   'runtime.sample': ['runtime', 'Amostra de recursos do processo.'],
@@ -621,6 +622,20 @@ export function sanitizeDiagnostic(input: unknown, now = Date.now()): Diagnostic
     let level: DiagnosticLevel = 'info';
     let details: Record<string, unknown>;
     switch (code) {
+      case 'instance.not_found': {
+        // Expected 404 after authentication is an operational fact, not a
+        // server error. Never persist the original instance name.
+        details = compact({
+          method: token(read(input, 'method'), new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])),
+          route: route(read(input, 'route')),
+          status: 404,
+          code: 'INSTANCE_NOT_FOUND',
+          durationMs: numeric(read(input, 'durationMs'), 86_400_000),
+          attempts: numeric(read(input, 'attempts'), 1_000_000),
+          grouped: read(input, 'grouped') === true,
+        });
+        break;
+      }
       case 'http.request': {
         const status = numeric(read(input, 'status'), 599);
         const aborted = read(input, 'aborted') === true;
