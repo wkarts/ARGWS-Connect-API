@@ -1,0 +1,41 @@
+name: Temporary storage feature formatter
+on:
+  push:
+    branches:
+      - feat/storage-cleanup-plans-20261011
+    paths:
+      - .github/workflows/feature-storage-autofix.yml
+permissions:
+  contents: write
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22.x'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Format scoped TypeScript sources
+        run: npx prettier --write src/api/services/manager-storage.service.ts src/api/routes/manager-storage.router.ts src/api/services/status-broadcast-retention.service.ts src/main.ts
+      - name: Regenerate canonical API documentation
+        run: npm run docs:generate
+      - name: Commit generated code and docs to feature branch only
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add src/api/services/manager-storage.service.ts src/api/routes/manager-storage.router.ts src/api/services/status-broadcast-retention.service.ts src/main.ts docs/openapi docs/asyncapi || true
+          if git diff --cached --quiet; then
+            echo 'No formatter changes required'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'style(storage): format sources and regenerate API docs [skip release]'
+          git push origin HEAD:feat/storage-cleanup-plans-20261011
