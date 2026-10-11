@@ -23,6 +23,13 @@ const detail = ref<ManagerStorageOverview | null>(null)
 const policy = ref<StorageCleanupPolicy | null>(null)
 const policyDraft = ref<StorageCleanupPolicy | null>(null)
 const history = ref<StorageCleanupExecution[]>([])
+const historyTotal = ref(0)
+const historyPage = ref(1)
+const historyPageSize = ref(100)
+const historyWindowUntil = ref('')
+const historyLoading = ref(false)
+const historyError = ref('')
+const historyPages = computed(() => Math.max(1, Math.ceil(historyTotal.value / historyPageSize.value)))
 const activeTab = ref<StorageTab>('overview')
 const selectedInstance = ref('')
 const selectedResource = ref('status-broadcast')
@@ -74,21 +81,46 @@ function chooseResource(resource: string) {
   selectedResource.value = resource
 }
 
+async function loadHistory(reset = false) {
+  if (historyLoading.value) return
+  historyLoading.value = true
+  historyError.value = ''
+  if (reset) { historyPage.value = 1; historyWindowUntil.value = '' }
+  try {
+    const result = await connect.storageExecutions({
+      page: historyPage.value, limit: historyPageSize.value,
+      ...(historyWindowUntil.value ? { until: historyWindowUntil.value } : {}),
+    })
+    history.value = result.items
+    historyTotal.value = result.total
+    historyWindowUntil.value = result.until
+  } catch (cause) {
+    historyError.value = friendlyError(cause, 'Não foi possível consultar as execuções.')
+  } finally { historyLoading.value = false }
+}
+async function changeHistoryPage(next: number) {
+  if (next < 1 || next > historyPages.value || historyLoading.value) return
+  historyPage.value = next
+  await loadHistory()
+}
+async function changeHistoryPageSize(value: number) {
+  if (![25, 50, 100, 200].includes(value)) return
+  historyPageSize.value = value
+  await loadHistory(true)
+}
+
 async function reload() {
   loading.value = true
   error.value = ''
   try {
     overview.value = await connect.storageOverview()
     detail.value = selectedInstance.value ? await connect.storageOverview(selectedInstance.value) : null
-    const [newPolicy, executions] = await Promise.all([
-      connect.storagePolicy().catch(() => null),
-      connect.storageExecutions().catch(() => [] as StorageCleanupExecution[]),
-    ])
+    const newPolicy = await connect.storagePolicy().catch(() => null)
     if (newPolicy) {
       policy.value = newPolicy
       policyDraft.value = JSON.parse(JSON.stringify(newPolicy)) as StorageCleanupPolicy
     }
-    history.value = executions
+    await loadHistory(true)
   } catch (cause) {
     error.value = friendlyError(cause, 'Não foi possível consultar o armazenamento MinIO.')
   } finally {
@@ -390,16 +422,33 @@ onMounted(reload)
       </template>
 
       <template v-else-if="activeTab === 'history'">
-        <PanelCard title="Histórico de execuções" description="Lotes auditados no banco, com resultados e espaço liberado.">
-          <div v-if="!history.length" class="storage-empty">Ainda não há limpezas registradas.</div>
+        <PanelCard title="Histórico de execuções" description="Todos os lotes auditados nas últimas 24 horas, com paginação no servidor.">
+          <div class="storage-history-controls">
+            <span><strong>{{ historyTotal.toLocaleString('pt-BR') }}</strong> execuções nas últimas 24 horas</span>
+            <label>Registros por página
+              <select class="select" :value="historyPageSize" :disabled="historyLoading" @change="changeHistoryPageSize(Number(($event.target as HTMLSelectElement).value))">
+                <option :value="25">25</option><option :value="50">50</option><option :value="100">100</option><option :value="200">200</option>
+              </select>
+            </label>
+            <button class="btn ghost compact" :disabled="historyLoading" @click="loadHistory(true)">Atualizar execuções</button>
+          </div>
+          <p v-if="historyError" class="alert error" role="alert">{{ historyError }}</p>
+          <div v-if="historyLoading" class="storage-empty">Consultando execuções…</div>
+          <div v-else-if="!history.length" class="storage-empty">Nenhuma execução nas últimas 24 horas.</div>
           <div v-else class="storage-history-table">
             <div class="storage-history-head"><span>Data</span><span>Recurso</span><span>Escopo</span><span>Removidos</span><span>Liberado</span><span>Situação</span></div>
             <div v-for="item in history" :key="item.id" class="storage-history-row">
-              <span>{{ stamp(item.createdAt) }}</span><strong>{{ item.resource }}</strong><span>{{ item.scope === 'global' ? 'Global' : 'Instância' }}</span>
+              <span>{{ stamp(item.createdAt) }}</span><strong>{{ item.resource === 'all' ? 'Todos os recursos' : item.resource }}</strong>
+              <span>{{ item.scope === 'global' ? 'Global' : 'Instância' }}</span>
               <span>{{ item.removed }}/{{ item.requested }}</span><b>{{ bytes(item.freedBytes) }}</b>
               <span :class="['storage-state', item.status]">{{ item.status === 'completed' ? 'Concluída' : item.status === 'partial' ? 'Parcial' : 'Em andamento' }}</span>
             </div>
           </div>
+          <nav class="storage-history-pagination" aria-label="Paginação das execuções">
+            <button class="btn ghost compact" :disabled="historyLoading || historyPage <= 1" @click="changeHistoryPage(historyPage - 1)">Anterior</button>
+            <span>Página {{ historyPage }} de {{ historyPages }}</span>
+            <button class="btn ghost compact" :disabled="historyLoading || historyPage >= historyPages" @click="changeHistoryPage(historyPage + 1)">Próxima</button>
+          </nav>
         </PanelCard>
       </template>
     </template>
@@ -459,7 +508,10 @@ onMounted(reload)
 .storage-instance-head,.storage-instance-row{display:grid;grid-template-columns:minmax(175px,2fr) minmax(65px,.7fr) minmax(65px,.7fr) minmax(90px,1fr) minmax(70px,.65fr) 24px;gap:12px;align-items:center;min-width:600px}
 .storage-instance-row{width:100%;border:0;border-bottom:1px solid var(--border);padding:14px 12px;text-align:left;background:transparent;color:var(--text);font-size:11px;cursor:pointer}.storage-instance-row:hover{background:var(--primary-soft)}.storage-instance-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.storage-instance-row span{color:var(--muted)}.storage-instance-row svg{color:var(--primary)}
 .storage-history-head,.storage-history-row{display:grid;grid-template-columns:1.5fr 1fr .7fr .7fr 1fr .85fr;gap:12px;align-items:center;min-width:650px}
-.storage-history-row{padding:13px 12px;border-bottom:1px solid var(--border);font-size:11px}.storage-history-row strong{overflow-wrap:anywhere}
+.storage-history-row{padding:13px 12px;border-bottom:1px solid var(--border);font-size:11px}
+.storage-history-controls,.storage-history-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0 16px;font-size:12px}
+.storage-history-controls label{display:flex;align-items:center;gap:9px}.storage-history-controls select{width:90px}
+.storage-history-pagination{justify-content:flex-end;padding-top:14px;border-top:1px solid var(--border)}.storage-history-row strong{overflow-wrap:anywhere}
 .storage-state{display:inline-block;width:max-content;padding:4px 8px;border-radius:8px;background:var(--surface-2);color:var(--muted)}.storage-state.completed{background:var(--success-soft);color:var(--success)}.storage-state.partial{background:var(--warning-soft);color:var(--warning)}
 .storage-config-grid{display:grid;grid-template-columns:repeat(3,minmax(170px,1fr));gap:15px;margin:8px 0 25px}
 .storage-check{display:flex;align-items:center;gap:10px;padding:11px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;cursor:pointer;font-size:11px}
