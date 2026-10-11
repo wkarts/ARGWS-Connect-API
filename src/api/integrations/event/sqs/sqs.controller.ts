@@ -79,7 +79,6 @@ export class SqsController extends EventController implements EventControllerInt
       },
     };
 
-    console.log('*** payload: ', payload);
     return this.prisma[this.name].upsert(payload);
   }
 
@@ -209,7 +208,6 @@ export class SqsController extends EventController implements EventControllerInt
     if (enable) {
       const sqsConfig = configService.get<Sqs>('SQS');
       const eventsFinded = await this.listQueues(prefixName);
-      console.log('eventsFinded', eventsFinded);
 
       for (const event of events) {
         const normalizedEvent =

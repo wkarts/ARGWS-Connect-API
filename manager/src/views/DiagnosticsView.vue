@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from
 import AppShell from '@/layouts/AppShell.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import AppIcon from '@/components/AppIcon.vue'
-import { diagnostics, type DiagnosticCategory, type DiagnosticEvent, type DiagnosticFilters, type DiagnosticLevel, type DiagnosticStatus } from '@/services/diagnostics'
+import { diagnostics, type DiagnosticCategory, type DiagnosticEvent, type DiagnosticFilters, type DiagnosticLevel, type DiagnosticStatus, type DiagnosticCleanupPreview } from '@/services/diagnostics'
 
 const status = ref<DiagnosticStatus | null>(null)
 const events = ref<DiagnosticEvent[]>([])
@@ -15,6 +15,14 @@ const drawer = ref<HTMLElement | null>(null), copied = ref(false)
 const draft = reactive({ period: '1h', level: '' as DiagnosticLevel | '', category: '' as DiagnosticCategory | '', traceId: '', callId: '', instanceId: '' })
 const applied = ref<DiagnosticFilters>({})
 const retentionDays = ref(7), maxDiskMB = ref(128), format = ref<'gzip' | 'jsonl'>('gzip')
+const cleanupMode = ref<'all' | 'older-than'>('older-than')
+const cleanupDays = ref(7)
+const cleanupPreview = ref<DiagnosticCleanupPreview | null>(null)
+const cleanupConfirmation = ref('')
+const cleanupBusy = ref(false)
+const cleanupError = ref('')
+const cleanupSuccess = ref('')
+const showCleanup = ref(false)
 const levels = { info: 'Informação', warn: 'Aviso', error: 'Erro' }
 const categories: Record<DiagnosticCategory, string> = { http: 'Requisições', error: 'Erros', connection: 'Conexões', call: 'Chamadas', runtime: 'Execução', frontend: 'Interface', system: 'Sistema' }
 const periods: Record<string, number> = { '15m': 15 * 60000, '1h': 3600000, '24h': 86400000, '7d': 7 * 86400000, '30d': 30 * 86400000 }
@@ -24,6 +32,7 @@ const activeIds = computed(() => ['traceId', 'callId', 'instanceId'].filter(key 
 const canDownload = computed(() => Boolean(applied.value.from && applied.value.to))
 const refreshing = computed(() => loading.value || loadingStatus.value)
 let requestController: AbortController | null = null, exportController: AbortController | null = null, settingsController: AbortController | null = null
+let cleanupController: AbortController | null = null
 let timer: ReturnType<typeof setInterval> | undefined
 let revision = 0, disposed = false
 let focusBeforeDrawer: HTMLElement | null = null
@@ -116,6 +125,50 @@ async function saveSettings() {
   } catch (caught) { if (!disposed && !settingsController.signal.aborted) settingsError.value = message(caught) }
   finally { if (!disposed) saving.value = false }
 }
+function invalidateCleanupPreview() {
+  cleanupPreview.value = null
+  cleanupConfirmation.value = ''
+  cleanupError.value = ''
+  cleanupSuccess.value = ''
+}
+async function previewDiagnosticCleanup() {
+  if (cleanupBusy.value || downloading.value) return
+  cleanupError.value = ''; cleanupSuccess.value = ''
+  cleanupPreview.value = null; cleanupConfirmation.value = ''
+  if (cleanupMode.value === 'older-than' &&
+      (!Number.isInteger(cleanupDays.value) || cleanupDays.value < 1 || cleanupDays.value > 30)) {
+    cleanupError.value = 'Informe uma idade de 1 a 30 dias.'; return
+  }
+  cleanupController?.abort()
+  cleanupController = new AbortController()
+  cleanupBusy.value = true
+  try {
+    cleanupPreview.value = await diagnostics.cleanupPreview(cleanupMode.value,
+      cleanupMode.value === 'all' ? 0 : cleanupDays.value, cleanupController.signal)
+  } catch (caught) {
+    if (!cleanupController.signal.aborted) cleanupError.value = message(caught)
+  } finally { cleanupBusy.value = false }
+}
+async function performDiagnosticCleanup() {
+  if (cleanupBusy.value || downloading.value || !cleanupPreview.value ||
+      cleanupConfirmation.value !== 'LIMPAR LOGS') return
+  cleanupBusy.value = true
+  cleanupError.value = ''; cleanupSuccess.value = ''
+  cleanupController?.abort()
+  cleanupController = new AbortController()
+  try {
+    const response = await diagnostics.cleanupExecute(cleanupPreview.value.planId,
+      cleanupConfirmation.value, cleanupController.signal)
+    cleanupSuccess.value = response.removedEvents.toLocaleString('pt-BR') +
+      ' evento(s) removidos, ' + bytes(response.releasedBytes) + ' recuperados.' +
+      (response.partial ? ' Alguns segmentos estavam em uso e foram preservados.' : '')
+    cleanupPreview.value = null; cleanupConfirmation.value = ''
+    await refresh()
+  } catch (caught) {
+    if (!cleanupController.signal.aborted) cleanupError.value = message(caught)
+  } finally { cleanupBusy.value = false }
+}
+
 async function openDetails(event: DiagnosticEvent) {
   focusBeforeDrawer = document.activeElement as HTMLElement
   selected.value = event; copied.value = false
@@ -144,7 +197,7 @@ onMounted(() => { void refresh() })
 onUnmounted(() => {
   disposed = true; ++revision
   if (timer) clearInterval(timer)
-  requestController?.abort(); exportController?.abort(); settingsController?.abort()
+  requestController?.abort(); exportController?.abort(); settingsController?.abort(); cleanupController?.abort()
 })
 </script>
 
@@ -194,6 +247,48 @@ onUnmounted(() => {
         <div v-if="cursor && !loading" class="load-more"><button class="btn ghost" :disabled="loadingMore" @click="more">{{ loadingMore ? 'Carregando…' : 'Carregar mais eventos' }}</button></div>
       </section>
 
+      <section class="diagnostic-panel diagnostic-cleanup-panel">
+        <button type="button" class="settings-heading" :aria-expanded="showCleanup" aria-controls="diagnostic-manual-cleanup"
+          @click="showCleanup = !showCleanup">
+          <span><AppIcon name="trash" :size="18" /><strong>Limpeza manual do diagnóstico</strong></span>
+          <span>{{ showCleanup ? 'Recolher' : 'Abrir ferramentas de limpeza' }}</span>
+        </button>
+        <div v-if="showCleanup" id="diagnostic-manual-cleanup" class="settings-body">
+          <p>Apague somente os registros técnicos desta API. A limpeza manual não altera a retenção automática de
+            {{ status?.retentionDays ?? 7 }} dias nem a cota de {{ bytes(status?.maxDiskBytes ?? 134217728) }}.
+            Faça o download do diagnóstico antes de excluir registros necessários a uma investigação.</p>
+          <div class="diagnostic-cleanup-fields">
+            <label>Tipo de limpeza
+              <select v-model="cleanupMode" :disabled="cleanupBusy" @change="invalidateCleanupPreview">
+                <option value="older-than">Registros anteriores a X dias</option>
+                <option value="all">Limpar todo o histórico de diagnósticos</option>
+              </select>
+            </label>
+            <label v-if="cleanupMode === 'older-than'">Mais antigos que (dias)
+              <input v-model.number="cleanupDays" type="number" min="1" max="30" step="1"
+                :disabled="cleanupBusy" @input="invalidateCleanupPreview" />
+            </label>
+            <button type="button" class="btn ghost" :disabled="cleanupBusy || downloading || !captureOk"
+              @click="previewDiagnosticCleanup">{{ cleanupBusy ? 'Consultando…' : 'Simular limpeza' }}</button>
+          </div>
+          <div v-if="cleanupPreview" class="diagnostic-cleanup-preview" role="region" aria-label="Prévia da limpeza">
+            <strong>{{ cleanupPreview.eligibleEvents.toLocaleString('pt-BR') }} registros elegíveis · {{ bytes(cleanupPreview.estimatedBytes) }} estimados</strong>
+            <span>{{ cleanupPreview.affectedSegments }} segmento(s) abrangidos. Prévia válida até {{ date(cleanupPreview.expiresAt) }}.</span>
+            <p>Operação irreversível. Apenas o histórico de diagnóstico será alterado, preservando configurações,
+              logs dos demais containers e execuções de limpeza MinIO.</p>
+            <label>Digite LIMPAR LOGS para confirmar
+              <input v-model="cleanupConfirmation" autocomplete="off" spellcheck="false"
+                placeholder="LIMPAR LOGS" :disabled="cleanupBusy" />
+            </label>
+            <button type="button" class="btn danger"
+              :disabled="cleanupBusy || downloading || cleanupPreview.eligibleEvents === 0 || cleanupConfirmation !== 'LIMPAR LOGS'"
+              @click="performDiagnosticCleanup">Executar limpeza manual</button>
+          </div>
+          <p v-if="cleanupError" class="notice error" role="alert">{{ cleanupError }}</p>
+          <p v-if="cleanupSuccess" class="notice success" role="status">{{ cleanupSuccess }}</p>
+        </div>
+      </section>
+
       <section class="diagnostic-panel settings-panel"><button class="settings-heading" :aria-expanded="showSettings" aria-controls="diagnostic-settings" @click="showSettings = !showSettings"><span><AppIcon name="settings" :size="18" /><strong>Retenção do diagnóstico</strong></span><span>{{ showSettings ? 'Recolher' : 'Ajustar limites' }}</span></button><div v-if="showSettings" id="diagnostic-settings" class="settings-body"><p>O diagnóstico funciona automaticamente. Os registros mais antigos expiram conforme o período e o espaço disponível. Reduzir os limites pode remover registros antigos; baixe o histórico antes, se precisar preservá-lo.</p><form class="settings-form" @submit.prevent="saveSettings"><label>Manter por quantos dias<input v-model.number="retentionDays" type="number" min="1" max="30" step="1" required /></label><label>Espaço máximo (MB)<input v-model.number="maxDiskMB" type="number" min="32" max="512" step="1" required /></label><button class="btn primary" :disabled="saving">{{ saving ? 'Salvando…' : 'Salvar limites' }}</button></form><p v-if="settingsError" class="notice error" role="alert">{{ settingsError }}</p><p v-if="settingsSuccess" class="notice success" role="status">{{ settingsSuccess }}</p></div></section>
     </div>
     <Teleport to="body"><div v-if="selected" class="diagnostic-drawer-backdrop" @mousedown.self="closeDetails"><section ref="drawer" class="diagnostic-drawer" role="dialog" aria-modal="true" aria-labelledby="diagnostic-event-title" tabindex="-1" @keydown="drawerKeys"><header><div><span class="level-badge" :class="selected.level">{{ levels[selected.level] }}</span><h2 id="diagnostic-event-title">Detalhes do evento</h2><p>{{ date(selected.timestamp) }}</p></div><button class="icon-button" aria-label="Fechar detalhes" @click="closeDetails"><AppIcon name="close" /></button></header><div class="drawer-content"><h3>{{ selected.summary || selected.code }}</h3><code>{{ selected.code }}</code><dl><template v-if="selected.traceId"><dt>Rastreio</dt><dd><button @click="filterId('traceId', selected.traceId)">{{ selected.traceId }}</button></dd></template><template v-if="selected.callId"><dt>Chamada</dt><dd><button @click="filterId('callId', selected.callId)">{{ selected.callId }}</button></dd></template><template v-if="selected.instanceId"><dt>Instância</dt><dd><button @click="filterId('instanceId', selected.instanceId)">{{ selected.instanceId }}</button></dd></template></dl><div class="payload-heading"><h4>Registro técnico</h4><button class="btn ghost compact" @click="copyEvent">{{ copied ? 'Copiado' : 'Copiar registro' }}</button></div><pre>{{ JSON.stringify(selected, null, 2) }}</pre></div></section></div></Teleport>
@@ -201,7 +296,13 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.runtime-meta{font-size:11px;color:var(--muted);margin:0}.diagnostics{display:grid;gap:20px}.diagnostics :deep(.page-header){margin-bottom:0}.privacy-note{display:flex;gap:14px;align-items:flex-start;background:var(--primary-soft);border:1px solid var(--border);border-radius:14px;padding:17px 20px;color:var(--primary)}.privacy-note strong{font-size:14px}.privacy-note p{color:var(--muted);font-size:13px;line-height:1.6;margin:4px 0 0}.metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px}.diagnostic-metric{border:1px solid var(--border);border-radius:14px;background:var(--surface);padding:19px 18px;display:flex;flex-direction:column;gap:12px;min-width:0}.diagnostic-metric>span{font-size:12px;color:var(--muted);font-weight:600}.diagnostic-metric>strong{font-size:25px;display:flex;align-items:baseline;gap:7px;flex-wrap:wrap}.diagnostic-metric em{font-size:12px;color:var(--muted);font-style:normal;font-weight:400}.diagnostic-metric small{color:var(--muted);font-size:11px;line-height:1.5}.diagnostic-metric .capture-state{font-size:15px;align-items:center;min-height:30px;color:var(--success)}.capture-state i{width:8px;height:8px;border-radius:50%;background:currentColor;flex-shrink:0}.diagnostic-metric .attention{color:var(--warning)}.error-count{color:var(--danger)}.warn-count{color:var(--warning);margin-left:6px}.usage-track{height:5px;border-radius:6px;overflow:hidden;background:var(--surface-3)}.usage-track span{display:block;height:100%;background:var(--primary)}.diagnostic-panel{border:1px solid var(--border);border-radius:16px;background:var(--surface);overflow:hidden}.section-heading{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:22px 24px;border-bottom:1px solid var(--border)}.section-heading h2{font-size:17px;margin:0 0 5px}.section-heading p{font-size:12px;color:var(--muted);margin:0;line-height:1.6}.live-toggle{display:flex;align-items:center;gap:7px;font-size:12px;white-space:nowrap;cursor:pointer}.live-toggle input{width:16px;height:16px;accent-color:var(--primary)}.live-dot{width:6px;height:6px;border-radius:50%;background:var(--muted)}.live-dot.enabled{background:var(--success)}.filter-form{padding:20px 24px;background:var(--surface-2);display:grid;gap:14px;border-bottom:1px solid var(--border)}.filter-main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.filter-ids{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:14px}.diagnostics label:not(.live-toggle){display:flex;flex-direction:column;gap:7px;font-size:12px;font-weight:600;min-width:0}.diagnostics input:not([type=checkbox]),.diagnostics select{min-height:41px;width:100%;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:9px;padding:9px 11px;font-size:12px}.filter-ids input{font-family:ui-monospace,monospace}.filter-actions{display:flex;align-items:flex-end;gap:8px}.filter-actions .btn{white-space:nowrap}.results-toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:20px 24px 8px;font-size:12px}.results-toolbar strong{font-size:13px}.results-toolbar small{display:block;color:var(--muted);font-size:11px;line-height:1.7;margin-top:3px}.download-controls{display:flex;gap:9px;align-items:center}.download-controls select{width:156px}.download-controls .btn{white-space:nowrap}.download-hint{margin:0;padding:0 24px 18px;color:var(--muted);font-size:11px;line-height:1.5}.notice{padding:13px 16px;border-radius:10px;font-size:13px;line-height:1.6;margin:0}.diagnostic-panel>.notice{margin:0 24px 16px}.notice.error{background:var(--danger-soft);color:var(--danger)}.notice.warning{background:var(--warning-soft);color:var(--warning)}.notice.success{background:var(--success-soft);color:var(--success)}.empty-state{padding:45px 20px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:var(--muted)}.empty-state strong{font-size:14px;color:var(--text)}.empty-state p{font-size:12px;margin:0;text-align:center}.event-table-wrap{overflow:auto}.event-table{width:100%;border-collapse:collapse;text-align:left}.event-table th{font-size:11px;color:var(--muted);font-weight:600;padding:12px 16px;background:var(--surface-2);border-top:1px solid var(--border);border-bottom:1px solid var(--border)}.event-table th:first-child,.event-table td:first-child{padding-left:24px}.event-table td{padding:15px 16px;border-bottom:1px solid var(--border);font-size:12px;vertical-align:top}.event-table tbody tr:last-child td{border-bottom:0}.event-table tbody tr:hover{background:var(--surface-2)}.timestamp{white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}.level-badge{display:inline-flex;border-radius:6px;padding:4px 7px;font-size:10px;font-weight:700;white-space:nowrap;background:var(--primary-soft);color:var(--primary)}.level-badge.warn{background:var(--warning-soft);color:var(--warning)}.level-badge.error{background:var(--danger-soft);color:var(--danger)}.event-description{min-width:260px;max-width:500px}.event-description strong{display:block;font-size:12px;font-weight:600;line-height:1.6;overflow-wrap:anywhere}.event-category{font-size:10px;color:var(--muted);display:block;margin-bottom:5px}.event-description code{display:block;margin-top:5px;color:var(--muted);font-size:10px;overflow-wrap:anywhere}.correlation{min-width:175px;max-width:225px}.correlation button{background:transparent;border:0;padding:2px 0;display:block;text-align:left;color:var(--muted);font-size:10px;width:100%;cursor:pointer}.correlation code{display:block;color:var(--primary);font-size:10px;overflow-wrap:anywhere}.correlation button:hover code{text-decoration:underline}.load-more{text-align:center;padding:18px;border-top:1px solid var(--border)}.settings-heading{width:100%;display:flex;align-items:center;justify-content:space-between;background:transparent;color:var(--text);border:0;padding:20px 24px;cursor:pointer;font-size:12px}.settings-heading>span:first-child{display:flex;gap:10px;align-items:center;font-size:13px}.settings-heading>span:last-child{color:var(--primary)}.settings-body{border-top:1px solid var(--border);padding:20px 24px}.settings-body>p{color:var(--muted);font-size:12px;line-height:1.7;margin:0 0 17px}.settings-form{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap}.settings-form label{width:200px}.settings-body .notice{margin-top:16px}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.diagnostic-drawer-backdrop{position:fixed;inset:0;z-index:100;background:rgba(15,23,42,.35);display:flex;justify-content:flex-end}.diagnostic-drawer{width:min(620px,100%);background:var(--surface);color:var(--text);height:100%;overflow:auto;box-shadow:var(--shadow);outline:none}.diagnostic-drawer>header{display:flex;justify-content:space-between;align-items:flex-start;padding:25px;border-bottom:1px solid var(--border)}.diagnostic-drawer h2{font-size:20px;margin:12px 0 6px}.diagnostic-drawer header p{margin:0;color:var(--muted);font-size:12px}.drawer-content{padding:25px}.drawer-content h3{font-size:16px;line-height:1.6;margin:0 0 8px;overflow-wrap:anywhere}.drawer-content>code{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.drawer-content dl{display:grid;gap:7px;margin:23px 0}.drawer-content dt{font-size:11px;color:var(--muted);margin-top:10px}.drawer-content dd{margin:0;overflow-wrap:anywhere}.drawer-content dd button{background:transparent;border:0;padding:0;color:var(--primary);font-size:12px;font-family:ui-monospace,monospace;cursor:pointer;text-align:left;overflow-wrap:anywhere}.payload-heading{display:flex;justify-content:space-between;align-items:center;margin:26px 0 12px}.payload-heading h4{font-size:13px;margin:0}.drawer-content pre{background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:17px;font-size:11px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.diagnostics button:focus-visible,.diagnostic-drawer button:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
+.runtime-meta{font-size:11px;color:var(--muted);margin:0}.diagnostics{display:grid;gap:20px}.diagnostics :deep(.page-header){margin-bottom:0}.privacy-note{display:flex;gap:14px;align-items:flex-start;background:var(--primary-soft);border:1px solid var(--border);border-radius:14px;padding:17px 20px;color:var(--primary)}.privacy-note strong{font-size:14px}.privacy-note p{color:var(--muted);font-size:13px;line-height:1.6;margin:4px 0 0}.metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px}.diagnostic-metric{border:1px solid var(--border);border-radius:14px;background:var(--surface);padding:19px 18px;display:flex;flex-direction:column;gap:12px;min-width:0}.diagnostic-metric>span{font-size:12px;color:var(--muted);font-weight:600}.diagnostic-metric>strong{font-size:25px;display:flex;align-items:baseline;gap:7px;flex-wrap:wrap}.diagnostic-metric em{font-size:12px;color:var(--muted);font-style:normal;font-weight:400}.diagnostic-metric small{color:var(--muted);font-size:11px;line-height:1.5}.diagnostic-metric .capture-state{font-size:15px;align-items:center;min-height:30px;color:var(--success)}.capture-state i{width:8px;height:8px;border-radius:50%;background:currentColor;flex-shrink:0}.diagnostic-metric .attention{color:var(--warning)}.error-count{color:var(--danger)}.warn-count{color:var(--warning);margin-left:6px}.usage-track{height:5px;border-radius:6px;overflow:hidden;background:var(--surface-3)}.usage-track span{display:block;height:100%;background:var(--primary)}.diagnostic-panel{border:1px solid var(--border);border-radius:16px;background:var(--surface);overflow:hidden}.section-heading{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:22px 24px;border-bottom:1px solid var(--border)}.section-heading h2{font-size:17px;margin:0 0 5px}.section-heading p{font-size:12px;color:var(--muted);margin:0;line-height:1.6}.live-toggle{display:flex;align-items:center;gap:7px;font-size:12px;white-space:nowrap;cursor:pointer}.live-toggle input{width:16px;height:16px;accent-color:var(--primary)}.live-dot{width:6px;height:6px;border-radius:50%;background:var(--muted)}.live-dot.enabled{background:var(--success)}.filter-form{padding:20px 24px;background:var(--surface-2);display:grid;gap:14px;border-bottom:1px solid var(--border)}.filter-main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.filter-ids{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:14px}.diagnostics label:not(.live-toggle){display:flex;flex-direction:column;gap:7px;font-size:12px;font-weight:600;min-width:0}.diagnostics input:not([type=checkbox]),.diagnostics select{min-height:41px;width:100%;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:9px;padding:9px 11px;font-size:12px}.filter-ids input{font-family:ui-monospace,monospace}.filter-actions{display:flex;align-items:flex-end;gap:8px}.filter-actions .btn{white-space:nowrap}.results-toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:20px 24px 8px;font-size:12px}.results-toolbar strong{font-size:13px}.results-toolbar small{display:block;color:var(--muted);font-size:11px;line-height:1.7;margin-top:3px}.download-controls{display:flex;gap:9px;align-items:center}.download-controls select{width:156px}.download-controls .btn{white-space:nowrap}.download-hint{margin:0;padding:0 24px 18px;color:var(--muted);font-size:11px;line-height:1.5}.notice{padding:13px 16px;border-radius:10px;font-size:13px;line-height:1.6;margin:0}.diagnostic-panel>.notice{margin:0 24px 16px}.notice.error{background:var(--danger-soft);color:var(--danger)}.notice.warning{background:var(--warning-soft);color:var(--warning)}.notice.success{background:var(--success-soft);color:var(--success)}.empty-state{padding:45px 20px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:var(--muted)}.empty-state strong{font-size:14px;color:var(--text)}.empty-state p{font-size:12px;margin:0;text-align:center}.event-table-wrap{overflow:auto}.event-table{width:100%;border-collapse:collapse;text-align:left}.event-table th{font-size:11px;color:var(--muted);font-weight:600;padding:12px 16px;background:var(--surface-2);border-top:1px solid var(--border);border-bottom:1px solid var(--border)}.event-table th:first-child,.event-table td:first-child{padding-left:24px}.event-table td{padding:15px 16px;border-bottom:1px solid var(--border);font-size:12px;vertical-align:top}.event-table tbody tr:last-child td{border-bottom:0}.event-table tbody tr:hover{background:var(--surface-2)}.timestamp{white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}.level-badge{display:inline-flex;border-radius:6px;padding:4px 7px;font-size:10px;font-weight:700;white-space:nowrap;background:var(--primary-soft);color:var(--primary)}.level-badge.warn{background:var(--warning-soft);color:var(--warning)}.level-badge.error{background:var(--danger-soft);color:var(--danger)}.event-description{min-width:260px;max-width:500px}.event-description strong{display:block;font-size:12px;font-weight:600;line-height:1.6;overflow-wrap:anywhere}.event-category{font-size:10px;color:var(--muted);display:block;margin-bottom:5px}.event-description code{display:block;margin-top:5px;color:var(--muted);font-size:10px;overflow-wrap:anywhere}.correlation{min-width:175px;max-width:225px}.correlation button{background:transparent;border:0;padding:2px 0;display:block;text-align:left;color:var(--muted);font-size:10px;width:100%;cursor:pointer}.correlation code{display:block;color:var(--primary);font-size:10px;overflow-wrap:anywhere}.correlation button:hover code{text-decoration:underline}.load-more{text-align:center;padding:18px;border-top:1px solid var(--border)}.settings-heading{width:100%;display:flex;align-items:center;justify-content:space-between;background:transparent;color:var(--text);border:0;padding:20px 24px;cursor:pointer;font-size:12px}.settings-heading>span:first-child{display:flex;gap:10px;align-items:center;font-size:13px}.settings-heading>span:last-child{color:var(--primary)}.settings-body{border-top:1px solid var(--border);padding:20px 24px}.settings-body>p{color:var(--muted);font-size:12px;line-height:1.7;margin:0 0 17px}.settings-form{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap}.settings-form label{width:200px}.settings-body .notice{margin-top:16px}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.diagnostic-drawer-backdrop{position:fixed;inset:0;z-index:100;background:rgba(15,23,42,.35);display:flex;justify-content:flex-end}.diagnostic-drawer{width:min(620px,100%);background:var(--surface);color:var(--text);height:100%;overflow:auto;box-shadow:var(--shadow);outline:none}.diagnostic-drawer>header{display:flex;justify-content:space-between;align-items:flex-start;padding:25px;border-bottom:1px solid var(--border)}.diagnostic-drawer h2{font-size:20px;margin:12px 0 6px}.diagnostic-drawer header p{margin:0;color:var(--muted);font-size:12px}.drawer-content{padding:25px}.drawer-content h3{font-size:16px;line-height:1.6;margin:0 0 8px;overflow-wrap:anywhere}.drawer-content>code{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.drawer-content dl{display:grid;gap:7px;margin:23px 0}.drawer-content dt{font-size:11px;color:var(--muted);margin-top:10px}.drawer-content dd{margin:0;overflow-wrap:anywhere}.drawer-content dd button{background:transparent;border:0;padding:0;color:var(--primary);font-size:12px;font-family:ui-monospace,monospace;cursor:pointer;text-align:left;overflow-wrap:anywhere}.payload-heading{display:flex;justify-content:space-between;align-items:center;margin:26px 0 12px}.payload-heading h4{font-size:13px;margin:0}.drawer-content pre{background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:17px;font-size:11px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.diagnostic-cleanup-fields{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:14px 0}
+.diagnostic-cleanup-fields label,.diagnostic-cleanup-preview label{display:grid;gap:7px;font-size:12px;font-weight:600}
+.diagnostic-cleanup-fields input,.diagnostic-cleanup-fields select,.diagnostic-cleanup-preview input{min-width:140px;background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:10px;color:var(--text)}
+.diagnostic-cleanup-preview{display:grid;gap:10px;padding:16px;border:1px solid var(--border);border-radius:12px;margin-top:10px}
+.diagnostic-cleanup-preview strong{font-size:14px}.diagnostic-cleanup-preview span,.diagnostic-cleanup-preview p{font-size:11px;color:var(--muted);line-height:1.6;margin:0}
+.diagnostic-cleanup-preview input{max-width:300px}.diagnostic-cleanup-preview button{justify-self:start}
+.diagnostics button:focus-visible,.diagnostic-drawer button:focus-visible{outline:2px solid var(--primary);outline-offset:3px}
 @media(max-width:1200px){.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.filter-ids{grid-template-columns:repeat(3,minmax(0,1fr))}.filter-actions{grid-column:1/-1;justify-content:flex-end}.results-toolbar{align-items:flex-start;flex-wrap:wrap}}
 @media(max-width:700px){.diagnostics{gap:14px}.metric-grid{gap:10px}.diagnostic-metric{padding:14px}.diagnostic-metric>strong{font-size:20px}.diagnostic-metric .capture-state{font-size:13px}.section-heading{align-items:flex-start;flex-direction:column;padding:18px}.filter-form{padding:18px}.filter-main,.filter-ids{grid-template-columns:1fr}.filter-actions{grid-column:auto}.results-toolbar{padding:18px 18px 8px}.download-controls{width:100%;flex-wrap:wrap}.download-controls .btn{flex:1}.download-hint{padding:0 18px 18px}.settings-heading,.settings-body{padding:18px}.settings-form label{width:100%}.privacy-note{padding:15px}.diagnostic-panel>.notice{margin-left:18px;margin-right:18px}}
 </style>

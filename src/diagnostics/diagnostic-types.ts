@@ -15,6 +15,9 @@ export const DIAGNOSTIC_CODES = [
   'frontend.error',
   'diagnostics.exported',
   'diagnostics.settings',
+  'diagnostics.cleanup',
+  'storage.cleanup',
+  'transport.dispatch',
 ] as const;
 
 export type DiagnosticLevel = (typeof DIAGNOSTIC_LEVELS)[number];

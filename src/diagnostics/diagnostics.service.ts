@@ -3,7 +3,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks';
 
 import { diagnosticContext } from './diagnostic-context';
 import { sanitizeDiagnostic } from './diagnostic-sanitizer';
-import { DiagnosticStore } from './diagnostic-store';
+import { DiagnosticCleanupMode, DiagnosticStore } from './diagnostic-store';
 import { DiagnosticFilter } from './diagnostic-types';
 
 /** Technical metadata only. Never forward arbitrary logger values or HTTP payloads to disk. */
@@ -105,6 +105,15 @@ export class DiagnosticsService {
       maxStorageMb: settings.maxDiskMB,
     });
     return settings;
+  }
+  previewCleanup(input: { mode: DiagnosticCleanupMode; olderThanDays: number }) {
+    return this.store.previewCleanup(input.mode, input.olderThanDays);
+  }
+  async executeCleanup(input: { planId: string; confirmation: string }) {
+    const result = await this.store.executeCleanup(input);
+    this.record({ code: 'diagnostics.cleanup', ...result });
+    await this.store.flush();
+    return { ...result, status: await this.status() };
   }
   flush() {
     return this.store.flush();

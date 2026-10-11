@@ -56,7 +56,11 @@ function fixture() {
         Object.assign(found, data);
         return found;
       },
-      findMany: async () => executions,
+      findMany: async ({ where, skip = 0, take = 100 }) =>
+        executions.filter(item => item.createdAt >= where.createdAt.gte && item.createdAt <= where.createdAt.lte)
+          .sort((a, b) => b.createdAt - a.createdAt).slice(skip, skip + take),
+      count: async ({ where }) =>
+        executions.filter(item => item.createdAt >= where.createdAt.gte && item.createdAt <= where.createdAt.lte).length,
     },
     storageCleanupPolicy: {
       upsert: async () => policy,
@@ -86,6 +90,7 @@ function fixture() {
       minioEnabled: () => true,
     },
     '@config/logger.config': { Logger: class { warn() {} error() {} info() {} } },
+    '../../diagnostics/diagnostics.service': { diagnostics: { record() {} } },
     '@utils/prismaJsonPath': { prismaJsonPath: p => [p] },
   };
   const { ManagerStorageService } = load('src/api/services/manager-storage.service.ts', deps);
@@ -133,4 +138,30 @@ test('unknown age is protected by retention and concurrent policy edit fails', a
     version: 1, enabled: true, statusRetentionHours: 24, runEveryHours: 24,
     orphanCleanupEnabled: false, orphanRetentionHours: 24, rules: [],
   }), /outra sessão/);
+});
+
+
+test('cleanup history returns bounded pages across a stable 24-hour window', async () => {
+  const f = fixture();
+  const now = Date.now();
+  for (let i = 0; i < 220; i++) {
+    f.executions.push({ id: 'log-' + String(i).padStart(3,'0'),
+      createdAt: new Date(now - i * 60000), resource: 'all', freedBytes: BigInt(1024),
+      requested: 100, removed: 100, scope: 'global', status: 'completed' });
+  }
+  f.executions.push({ id: 'old-log', createdAt: new Date(now - 2 * 86400000), freedBytes: 100n });
+  const first = await f.service.cleanupHistory({ limit: 100 });
+  assert.equal(first.items.length, 100);
+  assert.equal(first.total, 220);
+  assert.equal(first.totalPages, 3);
+  assert.equal(first.items[0].id, 'log-000');
+  assert.equal(first.items[0].freedBytes, 1024);
+  const second = await f.service.cleanupHistory({ page: 2, limit: 100, until: first.until });
+  assert.equal(second.items.length, 100);
+  assert.equal(second.items[0].id, 'log-100');
+  const third = await f.service.cleanupHistory({ page: 3, limit: 100, until: first.until });
+  assert.equal(third.items.length, 20);
+  assert.equal(third.items.some(item => item.id === 'old-log'), false);
+  await assert.rejects(f.service.cleanupHistory({ page: 1, limit: 1000 }), /Paginação/);
+  await assert.rejects(f.service.cleanupHistory({ limit: 100, until: 'invalid' }), /Janela/);
 });

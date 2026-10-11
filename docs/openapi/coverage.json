@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-10-11T05:54:00.907Z",
+  "generatedAt": "2026-10-11T12:12:40.758Z",
   "version": "1.4.1",
-  "sourceDigest": "b31c8aa77d8ee90f6723867c4953cb82918386511ce28a58aa66971a22aa5f52",
+  "sourceDigest": "fb0ea76c7340d0ed3e7579a7f7bec792941a14af28f633867fe9839604d142f5",
   "operations": [
     {
       "method": "GET",
@@ -367,6 +367,16 @@
       "method": "PUT",
       "path": "/connectBot/update/{connectBotId}/{instanceName}",
       "source": "src/api/integrations/chatbot/connectBot/routes/connectBot.router.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/diagnostics/cleanup/execute",
+      "source": "src/api/routes/diagnostics.router.ts"
+    },
+    {
+      "method": "POST",
+      "path": "/diagnostics/cleanup/preview",
+      "source": "src/api/routes/diagnostics.router.ts"
     },
     {
       "method": "POST",
