@@ -13,7 +13,9 @@ export class ManagerStorageRouter {
     this.router.put('/storage/policy', (req, res) => void this.savePolicy(req, res));
     this.router.post('/storage/cleanup/preview', (req, res) => void this.preview(req, res));
     this.router.post('/storage/cleanup', (req, res) => void this.cleanup(req, res));
-   private async executions(req: Request, res: Response) {
+  }
+
+  private async executions(req: Request, res: Response) {
     try {
       if (Object.keys(req.query).some((key) => !['page', 'limit', 'until'].includes(key)))
         throw new ManagerStorageError('Filtros de execução desconhecidos.', 400);
@@ -33,8 +35,6 @@ export class ManagerStorageRouter {
       }));
     } catch (error) { this.fail(error, res); }
   }
-
- }
 
   private async policy(res: Response) {
     try {
