@@ -60,6 +60,22 @@ enum DifyBotType {
   workflow
 }
 
+model StorageCleanupPolicy {
+  id                    Int       @id
+  enabled               Boolean   @default(true)
+  statusRetentionHours  Int       @default(24)
+  runEveryHours         Int       @default(24)
+  orphanCleanupEnabled  Boolean   @default(false)
+  orphanRetentionHours  Int       @default(24)
+  rules                 Json?
+  version               Int       @default(1)
+  lastRunAt             DateTime? @db.Timestamp
+  nextRunAt             DateTime? @db.Timestamp
+  leaseUntil            DateTime? @db.Timestamp
+  createdAt             DateTime  @default(now()) @db.Timestamp
+  updatedAt             DateTime  @updatedAt @db.Timestamp
+}
+
 model ManagerEmbeddingSetting {
   id             Int      @id
   configured     Boolean  @default(false)
