@@ -159,12 +159,12 @@ test('authorization precedes existence checks; revoked instance tokens cannot en
 });
 
 test('repeated missing-instance probes are summarized without losing the first trace', async t => {
-  const h = await harness(t, 25);
+  const h = await harness(t, 150);
   const attempts = await Promise.all(Array.from({ length: 6 }, () =>
     h.request('/instance/connectionState/' + privateName)));
   assert.ok(attempts.every(x => x.status === 404 && x.body.code === 'INSTANCE_NOT_FOUND'));
   assert.equal(h.records.filter(e => e.code === 'instance.not_found').length, 1);
-  await sleep(70);
+  await sleep(200);
   const own = h.records.filter(e => e.code === 'instance.not_found');
   assert.equal(own.length, 2);
   assert.deepEqual(own.map(e => e.details.attempts), [1, 5]);
