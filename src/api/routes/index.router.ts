@@ -53,7 +53,8 @@ router.use('/manager-api/v1', new ManagerStorageRouter(managerStorageService).ro
 router.use('/manager-api/v1', new ManagerTraccarRouter(traccarManagerService).router);
 const serverConfig = configService.get('SERVER');
 const databaseConfig = configService.get<Database>('DATABASE');
-const guards = [instanceExistsGuard, instanceLoggedGuard, authGuard['apikey'], findHubChannelBoundary];
+// Authenticate first: a private instance must never be enumerable by an anonymous request.
+const guards = [authGuard['apikey'], instanceExistsGuard, instanceLoggedGuard, findHubChannelBoundary];
 
 const telemetry = new Telemetry();
 

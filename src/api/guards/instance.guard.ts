@@ -36,7 +36,7 @@ async function getInstance(instanceName: string) {
   }
 }
 
-export async function instanceExistsGuard(req: Request, _: Response, next: NextFunction) {
+export async function instanceExistsGuard(req: Request, res: Response, next: NextFunction) {
   if (req.originalUrl.includes('/instance/create') || req.originalUrl.includes('/instance/fetchInstances')) {
     return next();
   }
@@ -47,6 +47,10 @@ export async function instanceExistsGuard(req: Request, _: Response, next: NextF
   }
 
   if (!(await getInstance(param.instanceName))) {
+    // Only this authenticated and authoritative instance lookup marks a
+    // 404 as an expected operational outcome. Do not classify other 404s.
+    res.locals.instanceNotFound = true;
+    res.locals.instanceDiagnosticName = param.instanceName;
     throw new NotFoundException(`The "${param.instanceName}" instance does not exist`);
   }
 
