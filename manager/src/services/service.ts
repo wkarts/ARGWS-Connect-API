@@ -71,7 +71,9 @@ export const connect = {
   async updates() { return request<any>('/updates') },
   async storagePolicy() { return request<any>('/storage/policy') },
   async saveStoragePolicy(data: any) { return request<any>('/storage/policy', { method: 'PUT', data }) },
-  async storageExecutions() { return request<any[]>('/storage/executions') },
+  async storageExecutions(input: { page?: number; limit?: number; until?: string } = {}) {
+    return request<any>('/storage/executions', { params: input })
+  },
   async storageOverview(instanceId?: string): Promise<ManagerStorageOverview> { return request<ManagerStorageOverview>('/storage/overview', { params: instanceId ? { instanceId } : undefined }) },
   async storageCleanupPreview(data: any) { return request<any>('/storage/cleanup/preview', { method: 'POST', data }) },
   async storageCleanup(data: any) { return request<any>('/storage/cleanup', { method: 'POST', data }) },

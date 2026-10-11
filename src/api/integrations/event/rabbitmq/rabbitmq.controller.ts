@@ -4,12 +4,29 @@ import { configService, Log, Rabbitmq } from '@config/env.config';
 import { Logger } from '@config/logger.config';
 import * as amqp from 'amqplib/callback_api';
 
+import { diagnostics } from '../../../../diagnostics/diagnostics.service';
 import { EmitData, EventController, EventControllerInterface } from '../event.controller';
 
 export class RabbitmqController extends EventController implements EventControllerInterface {
   public amqpChannel: amqp.Channel | null = null;
   private amqpConnection: amqp.Connection | null = null;
   private readonly logger = new Logger('RabbitmqController');
+  private dispatchedEvents = 0;
+  private nextDispatchSummaryAt = Date.now() + 60000;
+  private summarizeDispatch(): void {
+    this.dispatchedEvents++;
+    const now = Date.now();
+    if (now >= this.nextDispatchSummaryAt) {
+      diagnostics.record({
+        code: 'transport.dispatch',
+        transport: 'rabbitmq',
+        count: this.dispatchedEvents,
+        windowSeconds: 60,
+      });
+      this.dispatchedEvents = 0;
+      this.nextDispatchSummaryAt = now + 60000;
+    }
+  }
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 10;
   private reconnectDelay = 5000; // 5 seconds
@@ -218,7 +235,6 @@ export class RabbitmqController extends EventController implements EventControll
 
   public async emit({
     instanceName,
-    origin,
     event,
     data,
     serverUrl,
@@ -275,14 +291,7 @@ export class RabbitmqController extends EventController implements EventControll
 
             await this.amqpChannel.publish(exchangeName, event, Buffer.from(JSON.stringify(message)));
 
-            if (logEnabled) {
-              const logData = {
-                local: `${origin}.sendData-RabbitMQ`,
-                ...message,
-              };
-
-              this.logger.log(logData);
-            }
+            if (logEnabled) this.summarizeDispatch();
 
             break;
           } catch (error) {
@@ -314,14 +323,7 @@ export class RabbitmqController extends EventController implements EventControll
 
           await this.amqpChannel.publish(exchangeName, event, Buffer.from(JSON.stringify(message)));
 
-          if (logEnabled) {
-            const logData = {
-              local: `${origin}.sendData-RabbitMQ-Global`,
-              ...message,
-            };
-
-            this.logger.log(logData);
-          }
+          if (logEnabled) this.summarizeDispatch();
 
           break;
         } catch (error) {

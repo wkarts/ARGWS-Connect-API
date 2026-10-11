@@ -36,6 +36,8 @@ function service(overrides = {}) {
       if (filter.level !== 'error') yield event;
     },
     settings: async () => ({}),
+    previewCleanup: async input => ({ planId: '11111111-1111-4111-8111-111111111111', eligibleEvents: 2, ...input }),
+    executeCleanup: async input => ({ removedEvents: 2, releasedBytes: 256, ...input }),
     record(input) { this.captured.push(input); },
     ...overrides,
   };
@@ -85,7 +87,7 @@ const until = async (predicate) => {
 
 test('all endpoints require the global administrator key and suppress caches', async t => {
   const { request, fake } = await server(t);
-  for (const [url, method] of [['/status', 'GET'], ['/events', 'GET'], ['/export', 'GET'], ['/settings', 'PUT'], ['/client-events', 'POST']]) {
+  for (const [url, method] of [['/status', 'GET'], ['/events', 'GET'], ['/export', 'GET'], ['/settings', 'PUT'], ['/client-events', 'POST'], ['/cleanup/preview', 'POST'], ['/cleanup/execute', 'POST']]) {
     for (const key of [undefined, 'instance-api-key', 'incorrect-admin-key']) {
       const res = await request(url, { method, key: key ?? '', body: method === 'GET' ? undefined : {} });
       assert.equal(res.status, 403);
@@ -363,4 +365,31 @@ test('real sanitizer, persistent store and HTTP download preserve correlation wi
     assert.equal((await request(`/events?${filter}`)).status, 400);
     assert.equal((await request(`/export?${filter}`)).status, 400);
   }
+});
+
+
+test('manual diagnostic cleanup is admin-only, confirms a one-time plan and rejects unknown body fields', async t => {
+  let executed = 0;
+  const fake = service({ executeCleanup: async data => {
+    executed++;
+    return { removedEvents: 5, releasedBytes: 1024, partial: false, ...data };
+  } });
+  const { request } = await server(t, fake);
+  const call = (url, body, key = 'global-admin-key') => request(url, { method: 'POST', key, body });
+  for (const input of [
+    { mode: 'all', olderThanDays: 7 },
+    { mode: 'older-than', olderThanDays: 0 },
+    { mode: 'older-than', olderThanDays: 31 },
+    { mode: 'all', olderThanDays: 0, directory: '/var/secrets' },
+  ]) assert.equal((await call('/cleanup/preview', input)).status, 400);
+  const preview = await call('/cleanup/preview', { mode: 'older-than', olderThanDays: 7 });
+  assert.equal(preview.status, 200);
+  assert.equal(JSON.parse(preview.text).eligibleEvents, 2);
+  assert.equal((await call('/cleanup/execute', { planId: '11111111-1111-4111-8111-111111111111', confirmation: 'YES' })).status, 400);
+  assert.equal((await call('/cleanup/execute', { planId: '11111111-1111-4111-8111-111111111111', confirmation: 'LIMPAR LOGS' }, 'instance-key')).status, 403);
+  assert.equal(executed, 0);
+  const result = await call('/cleanup/execute', { planId: '11111111-1111-4111-8111-111111111111', confirmation: 'LIMPAR LOGS' });
+  assert.equal(result.status, 200);
+  assert.equal(JSON.parse(result.text).releasedBytes, 1024);
+  assert.equal(executed, 1);
 });

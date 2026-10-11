@@ -9,16 +9,34 @@ export class ManagerStorageRouter {
     this.router.use(globalAdmin);
     this.router.get('/storage/overview', (req, res) => void this.overview(req, res));
     this.router.get('/storage/policy', (_req, res) => void this.policy(res));
-    this.router.get('/storage/executions', (_req, res) => void this.executions(res));
+    this.router.get('/storage/executions', (req, res) => void this.executions(req, res));
     this.router.put('/storage/policy', (req, res) => void this.savePolicy(req, res));
     this.router.post('/storage/cleanup/preview', (req, res) => void this.preview(req, res));
     this.router.post('/storage/cleanup', (req, res) => void this.cleanup(req, res));
   }
 
-  private async executions(res: Response) {
+  private async executions(req: Request, res: Response) {
     try {
+      if (Object.keys(req.query).some((key) => !['page', 'limit', 'until'].includes(key)))
+        throw new ManagerStorageError('Filtros de execução desconhecidos.', 400);
+      const numeric = (value: unknown, fallback: number) => {
+        if (value === undefined) return fallback;
+        if (typeof value !== 'string' || !/^\d{1,6}$/.test(value))
+          throw new ManagerStorageError('Paginação de execuções inválida.', 400);
+        return Number(value);
+      };
+      const untilValue = req.query.until;
+      if (untilValue !== undefined && typeof untilValue !== 'string')
+        throw new ManagerStorageError('Janela de tempo inválida.', 400);
+      const until = typeof untilValue === 'string' ? untilValue : undefined;
       res.set('Cache-Control', 'no-store');
-      res.json(await this.service.cleanupHistory());
+      res.json(
+        await this.service.cleanupHistory({
+          page: numeric(req.query.page, 1),
+          limit: numeric(req.query.limit, 100),
+          ...(until ? { until } : {}),
+        }),
+      );
     } catch (error) {
       this.fail(error, res);
     }
