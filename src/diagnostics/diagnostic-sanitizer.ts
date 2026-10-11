@@ -17,6 +17,8 @@ const CATALOG: Record<DiagnosticCode, [DiagnosticCategory, string]> = {
   'frontend.error': ['frontend', 'Erro técnico no Manager.'],
   'diagnostics.exported': ['system', 'Pacote de diagnóstico exportado.'],
   'diagnostics.settings': ['system', 'Configuração do diagnóstico atualizada.'],
+  'diagnostics.cleanup': ['system', 'Limpeza manual do diagnóstico concluída.'],
+  'storage.cleanup': ['system', 'Limpeza de mídias auditada.'],
 };
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 const ERROR_NAMES = new Set([
@@ -825,6 +827,30 @@ export function sanitizeDiagnostic(input: unknown, now = Date.now()): Diagnostic
           count: numeric(read(input, 'count'), 1_000_000),
           durationMs: numeric(read(input, 'durationMs'), 86_400_000),
         });
+        break;
+      case 'diagnostics.cleanup':
+        details = compact({
+          mode: token(read(input, 'mode'), new Set(['all', 'older-than'])),
+          olderThanDays: numeric(read(input, 'olderThanDays'), 30),
+          removedEvents: numeric(read(input, 'removedEvents'), 100000000),
+          releasedBytes: numeric(read(input, 'releasedBytes'), 1_000_000_000_000),
+          skippedSegments: numeric(read(input, 'skippedSegments'), 4096),
+          partial: typeof read(input, 'partial') === 'boolean' ? read(input, 'partial') : undefined,
+        });
+        if (details.partial) level = 'warn';
+        break;
+      case 'storage.cleanup':
+        details = compact({
+          scope: token(read(input, 'scope'), new Set(['global', 'instance'])),
+          mode: token(read(input, 'mode'), new Set(['manual', 'scheduled'])),
+          status: token(read(input, 'status'), new Set(['completed', 'partial', 'failed'])),
+          requested: numeric(read(input, 'requested'), 100000000),
+          removed: numeric(read(input, 'removed'), 100000000),
+          failed: numeric(read(input, 'failed'), 100000000),
+          skipped: numeric(read(input, 'skipped'), 100000000),
+          freedBytes: numeric(read(input, 'freedBytes'), 1_000_000_000_000),
+        });
+        if (details.failed || details.status === 'partial') level = 'warn';
         break;
       case 'diagnostics.settings':
         details = compact({

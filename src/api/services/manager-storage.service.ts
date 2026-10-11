@@ -9,6 +9,7 @@ import {
 } from '@api/integrations/storage/s3/libs/minio.server';
 import { PrismaRepository } from '@api/repository/repository.service';
 import { Logger } from '@config/logger.config';
+import { diagnostics } from '../../diagnostics/diagnostics.service';
 import { prismaJsonPath } from '@utils/prismaJsonPath';
 import { randomBytes } from 'crypto';
 
@@ -608,6 +609,11 @@ export class ManagerStorageService {
         freedBytes: BigInt(Math.floor(freedBytes)),
         finishedAt: new Date(),
       },
+    });
+    diagnostics.record({
+      code: 'storage.cleanup', scope: plan.scope, mode: 'manual',
+      status: failed ? 'partial' : 'completed', requested: plan.candidates.length,
+      removed, skipped, failed, freedBytes,
     });
     return {
       executionId,
