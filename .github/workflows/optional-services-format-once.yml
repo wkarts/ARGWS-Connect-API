@@ -5,6 +5,10 @@ on:
     branches:
       - fix/optional-services-lifecycle-20261011
 
+concurrency:
+  group: optional-service-format-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
