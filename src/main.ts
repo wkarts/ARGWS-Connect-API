@@ -4,6 +4,7 @@ import { HttpStatus, router } from '@api/routes/index.router';
 import {
   eventManager,
   managerStorageService,
+  managerOptionalServicesService,
   statusBroadcastRetentionService,
   transcriptionService,
   videoMediaService,
@@ -46,6 +47,9 @@ async function bootstrap() {
 
   const prismaRepository = new PrismaRepository(configService);
   await prismaRepository.onModuleInit();
+  // An explicit database policy overrides deployment defaults without requiring
+  // an .env edit; legacy installations remain unchanged until an admin acts.
+  await managerOptionalServicesService.restore();
   // Audio queue initialization must not delay HTTP and WhatsApp startup when
   // the speech broker is slow or unavailable. Audio requests check readiness.
   void transcriptionService.init().catch((error) => {
