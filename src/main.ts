@@ -125,7 +125,11 @@ async function bootstrap() {
           const baseURL = webhook.EVENTS.ERRORS_WEBHOOK;
           const httpService = axios.create({ baseURL });
 
-          httpService.post('', errorData);
+          // Error-reporting webhooks are optional and must never leak a rejected
+          // Promise into the global unhandledRejection handler or block HTTP.
+          void httpService.post('', errorData, { timeout: 10_000 }).catch((deliveryError) => {
+            logger.warn(deliveryError);
+          });
         }
 
         return res.status(err['status'] || 500).json({
