@@ -231,7 +231,6 @@ export class RabbitmqController extends EventController implements EventControll
 
   public async emit({
     instanceName,
-    origin,
     event,
     data,
     serverUrl,

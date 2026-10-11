@@ -350,7 +350,6 @@ export class WebsocketController extends EventController implements EventControl
 
   public async emit({
     instanceName,
-    origin,
     event,
     data,
     serverUrl,

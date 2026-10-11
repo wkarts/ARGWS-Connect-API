@@ -22,6 +22,17 @@ jobs:
         run: npm ci
       - name: Apply canonical code style
         run: |
+          npx eslint --fix \
+            src/diagnostics/diagnostic-store.ts \
+            src/diagnostics/diagnostic-types.ts \
+            src/diagnostics/diagnostics.service.ts \
+            src/diagnostics/diagnostic-sanitizer.ts \
+            src/api/routes/diagnostics.router.ts \
+            src/api/routes/manager-storage.router.ts \
+            src/api/services/manager-storage.service.ts \
+            src/api/integrations/event/websocket/websocket.controller.ts \
+            src/api/integrations/event/rabbitmq/rabbitmq.controller.ts \
+            src/api/integrations/event/sqs/sqs.controller.ts
           npx prettier --write \
             src/diagnostics/diagnostic-store.ts \
             src/diagnostics/diagnostic-types.ts \
