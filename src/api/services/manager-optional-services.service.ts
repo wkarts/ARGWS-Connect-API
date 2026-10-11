@@ -225,10 +225,6 @@ export class ManagerOptionalServicesService {
         throw new OptionalServicesError('O serviço não atingiu o estado solicitado. Nenhuma preferência foi gravada.', 503);
       }
 
-      if (prior === desired) {
-        await this.emitLocalState(id, desired).catch(() => undefined);
-        return (await this.listing()).find((entry) => entry.id === id)!;
-      }
       try {
         if (row) {
           const updated = await this.delegate.updateMany({
