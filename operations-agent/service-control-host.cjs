@@ -24,13 +24,19 @@ function validateProject(value) {
   if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9_-]{2,79}$/.test(value)) throw new Error('Invalid project');
   return value;
 }
-function groupServices(project, group) {
+function groupServices(project, group, composeServices = null) {
   validateProject(project);
   const definition = GROUPS[group];
   if (!definition) throw new Error('Unknown optional service');
   return {
     profile: definition.profile,
-    names: definition.services.map((name) => name + '-' + project),
+    names: definition.services.map((name) => {
+      if (!composeServices) return name + '-' + project;
+      const candidates = [name, name + '-' + project].filter((candidate) =>
+        Object.hasOwn(composeServices, candidate));
+      if (candidates.length !== 1) throw new Error('Optional service missing or ambiguous');
+      return candidates[0];
+    }),
   };
 }
 function optionsFromEnvironment(env = process.env) {
@@ -63,7 +69,9 @@ function createExecutor(config, transport = runFile) {
   };
 }
 async function inspectServices(group, config, execute) {
-  const { profile, names } = groupServices(config.project, group);
+  const inventory = JSON.parse(await execute(composeArgs(config.project, GROUPS[group].profile, 'config', '--format', 'json'), 30000));
+  if (inventory.name !== config.project) throw new Error('Compose project identity mismatch');
+  const { profile, names } = groupServices(config.project, group, inventory.services);
   const services = [];
   for (const name of names) {
     const ids = await execute(composeArgs(config.project, profile, 'ps', '-a', '-q', name), 15000);
@@ -87,13 +95,13 @@ function makeHandler(config, execute) {
     if (busy) return { status: 409, payload: { error: 'Another service operation is in progress' } };
     busy = true;
     try {
-      const { profile, names } = groupServices(config.project, group);
+      const { profile } = groupServices(config.project, group);
       // Preflight the configured project and services before running any Docker mutation.
       const rendered = JSON.parse(await execute(
         composeArgs(config.project, profile, 'config', '--format', 'json'), 30000,
       ));
       if (rendered.name !== config.project) throw new Error('Compose project identity mismatch');
-      if (!names.every((name) => Object.hasOwn(rendered.services || {}, name))) throw new Error('Service not in allowlisted Compose project');
+      const { names } = groupServices(config.project, group, rendered.services);
       const order = action === 'start' ? names : [...names].reverse();
       for (const name of order) {
         if (action === 'start') {
