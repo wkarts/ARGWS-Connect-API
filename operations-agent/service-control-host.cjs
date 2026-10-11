@@ -54,8 +54,8 @@ function composeArgs(project, profile, ...args) {
     '--profile', profile, ...args];
 }
 function createExecutor(config, transport = runFile) {
-  return async function execute(args, timeout = 240000) {
-    const env = { ...process.env, COMPOSE_PROFILES: '' };
+  return async function execute(args, timeout = 240000, overrides = {}) {
+    const env = { ...process.env, COMPOSE_PROFILES: '', ...overrides };
     const result = await transport('docker', args, {
       cwd: config.directory, timeout, maxBuffer: 1024 * 1024, windowsHide: true, env,
     });
@@ -100,7 +100,8 @@ function makeHandler(config, execute) {
           // Pull missing images only, one service at a time. Existing containers
           // and unrelated Compose projects are never recreated or removed.
           await execute(composeArgs(config.project, profile, 'up', '-d',
-            '--no-deps', '--pull', 'missing', name), 240000);
+            '--no-deps', '--pull', 'missing', name), 240000,
+            group === 'transcription' ? { SPEECH_ENABLED: 'true', TRANSCRIPTION_ENABLED: 'true' } : {});
           const deadline = Date.now() + 180000;
           let ready = false;
           while (Date.now() < deadline) {
