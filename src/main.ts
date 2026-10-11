@@ -234,6 +234,13 @@ async function bootstrap() {
   process.once('SIGTERM', () => { void gracefulShutdown('SIGTERM'); });
   process.once('SIGINT', () => { void gracefulShutdown('SIGINT'); });
 
+  // Reconcile only explicit administrator choices after boot. Start/stop is
+  // delegated to the allowlisted host agent and never blocks HTTP readiness.
+  const reconcileTimer = setTimeout(() => {
+    if (!stopping) void managerOptionalServicesService.reconcile().catch(() => undefined);
+  }, 45_000);
+  reconcileTimer.unref?.();
+
   // Durable policy and leader lease replace the unconditional fixed-timer pruning.
   managerStorageService.startScheduler((retentionSeconds) => statusBroadcastRetentionService.prune(retentionSeconds));
 
