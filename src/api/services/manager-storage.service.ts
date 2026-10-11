@@ -300,7 +300,7 @@ export class ManagerStorageService {
             break;
           }
           budget -= result.removed;
-          if (preview.remaining > 0 && budget <= 0) incomplete = true;
+          if ('remaining' in preview && preview.remaining > 0 && budget <= 0) incomplete = true;
         }
       }
       this.logger.info('Retenção programada executada (modo protegido e por regras explícitas).');
