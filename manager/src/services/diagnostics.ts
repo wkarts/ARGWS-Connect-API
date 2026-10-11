@@ -20,6 +20,17 @@ export type DiagnosticFilters = {
   code?: string; traceId?: string; callId?: string; instanceId?: string
 }
 export type DiagnosticPage = { events: DiagnosticEvent[]; nextCursor: string | null }
+export type DiagnosticCleanupPreview = {
+  planId: string; expiresAt: string; mode: 'all' | 'older-than'; olderThanDays: number
+  eligibleEvents: number; estimatedBytes: number; affectedSegments: number
+  automaticRetentionDays: number; automaticMaxDiskMB: number
+}
+export type DiagnosticCleanupResult = {
+  mode: 'all' | 'older-than'; olderThanDays: number; removedEvents: number
+  releasedBytes: number; skippedSegments: number; partial: boolean
+  automaticRetentionDays: number; automaticMaxDiskMB: number
+  status: DiagnosticStatus
+}
 export type ClientErrorKind = 'window_error' | 'unhandled_rejection' | 'vue_error'
 export type DiagnosticScreen = 'calls' | 'diagnostics' | 'instances' | 'login' | 'settings' | 'unknown'
 
@@ -42,7 +53,7 @@ async function request<T>(path: string, options: {
   let timedOut = false
   if (options.signal?.aborted) controller.abort()
   options.signal?.addEventListener('abort', cancel, { once: true })
-  const timer = setTimeout(() => { timedOut = true; controller.abort() }, options.blob ? 120000 : 20000)
+  const timer = setTimeout(() => { timedOut = true; controller.abort() }, options.blob || path.startsWith('cleanup/') ? 120000 : 20000)
   const ensureSession = () => {
     if (getCurrentAccessCode() !== key) throw new Error('O acesso mudou durante a consulta. Atualize o diagnóstico.')
   }
@@ -57,6 +68,7 @@ async function request<T>(path: string, options: {
       if (response.status === 401 || response.status === 403) throw new Error('O diagnóstico exige o acesso global do administrador da instalação.')
       if (response.status === 429) throw new Error('O diagnóstico recebeu muitas solicitações. Aguarde alguns segundos e tente novamente.')
       if (response.status === 400) throw new Error('Revise o período, os identificadores e os limites informados.')
+      if (response.status === 409) throw new Error('A prévia expirou ou a limpeza está ocupada. Gere uma nova prévia e tente novamente.')
       if (response.status === 404) throw new Error('O serviço de diagnóstico ainda não está disponível nesta versão da API.')
       throw new Error('Não foi possível consultar o diagnóstico. Verifique a disponibilidade da API e tente novamente.')
     }
@@ -83,6 +95,10 @@ export const diagnostics = {
     request('events', { params: { ...queryFilters(filters), cursor, limit: '100' }, signal }),
   settings: (retentionDays: number, maxDiskMB: number, signal?: AbortSignal): Promise<DiagnosticStatus> =>
     request('settings', { method: 'PUT', data: { retentionDays, maxDiskMB }, signal }),
+  cleanupPreview: (mode: 'all' | 'older-than', olderThanDays: number, signal?: AbortSignal): Promise<DiagnosticCleanupPreview> =>
+    request('cleanup/preview', { method: 'POST', data: { mode, olderThanDays }, signal }),
+  cleanupExecute: (planId: string, confirmation: string, signal?: AbortSignal): Promise<DiagnosticCleanupResult> =>
+    request('cleanup/execute', { method: 'POST', data: { planId, confirmation }, signal }),
   async download(filters: DiagnosticFilters, format: 'gzip' | 'jsonl' = 'gzip', signal?: AbortSignal): Promise<void> {
     const key = getCurrentAccessCode()
     // Export the complete filtered range, never the current UI cursor/page.
