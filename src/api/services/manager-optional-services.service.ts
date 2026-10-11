@@ -214,19 +214,26 @@ export class ManagerOptionalServicesService {
       if (prior === desired && observed.active === desired && (!desired || observed.healthy)) {
         return (await this.listing()).find((entry) => entry.id === id)!;
       }
-      // Prevent new events or audio jobs from entering a service being stopped.
-      // The prior runtime state is restored if the host operation fails.
-      if (!desired) this.applyLocal(id, false);
+      // Stop admissions and drain broker publishers before stopping containers.
+      // Failures preserve the previous configured state.
+      if (!desired) {
+        try {
+          await this.emitLocalState(id, false);
+        } catch {
+          await this.emitLocalState(id, prior).catch(() => undefined);
+          throw new OptionalServicesError('Não foi possível drenar o transporte antes da parada.', 503);
+        }
+      }
       if (observed.active !== desired || (desired && !observed.healthy)) {
         try {
           observed = await serviceControlClient.transition(id, desired ? 'start' : 'stop');
         } catch {
-          if (!desired) this.applyLocal(id, prior);
+          if (!desired) await this.emitLocalState(id, prior).catch(() => undefined);
           throw new OptionalServicesError('Não foi possível alterar os containers. Nenhuma preferência foi gravada.', 503);
         }
       }
       if (observed.active !== desired || (desired && !observed.healthy)) {
-        if (!desired) this.applyLocal(id, prior);
+        if (!desired) await this.emitLocalState(id, prior).catch(() => undefined);
         throw new OptionalServicesError('O serviço não atingiu o estado solicitado. Nenhuma preferência foi gravada.', 503);
       }
 
@@ -244,7 +251,7 @@ export class ManagerOptionalServicesService {
         if (observed.active !== prior) {
           await serviceControlClient.transition(id, prior ? 'start' : 'stop').catch(() => undefined);
         }
-        this.applyLocal(id, prior);
+        await this.emitLocalState(id, prior).catch(() => undefined);
         throw error;
       }
       try {
