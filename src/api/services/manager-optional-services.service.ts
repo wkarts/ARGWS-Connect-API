@@ -88,7 +88,7 @@ export class ManagerOptionalServicesService {
     this.applyLocal(id, enabled);
     if (id === 'kafka') {
       if (enabled) await this.events.kafka.init();
-      else await this.events.kafka.cleanup();
+      else await this.events.kafka.disable();
     } else if (id === 'nats') {
       if (enabled) await this.events.nats.init();
       else {
