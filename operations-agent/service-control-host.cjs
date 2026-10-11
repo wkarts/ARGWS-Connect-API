@@ -97,8 +97,24 @@ function makeHandler(config, execute) {
       const order = action === 'start' ? names : [...names].reverse();
       for (const name of order) {
         if (action === 'start') {
+          // Pull missing images only, one service at a time. Existing containers
+          // and unrelated Compose projects are never recreated or removed.
           await execute(composeArgs(config.project, profile, 'up', '-d',
-            '--no-deps', '--pull', 'never', name), 240000);
+            '--no-deps', '--pull', 'missing', name), 240000);
+          const deadline = Date.now() + 180000;
+          let ready = false;
+          while (Date.now() < deadline) {
+            const ids = await execute(composeArgs(config.project, profile, 'ps', '-a', '-q', name), 15000);
+            if (ids) {
+              const current = JSON.parse(await execute(['inspect', '--format', '{{json .State}}', ids.split(/\s+/)[0]], 15000));
+              if (current.Running && (!current.Health || current.Health.Status === 'healthy')) {
+                ready = true; break;
+              }
+              if (current.Health?.Status === 'unhealthy' || current.Status === 'exited') break;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+          }
+          if (!ready) throw new Error('Service did not become ready: ' + name);
         } else {
           await execute(composeArgs(config.project, profile, 'stop', '-t', '120', name), 150000);
         }
