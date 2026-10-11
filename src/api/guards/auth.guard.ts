@@ -30,7 +30,9 @@ async function apikey(req: Request, _: Response, next: NextFunction) {
       const instance = await prismaRepository.instance.findUnique({
         where: { name: param.instanceName },
       });
-      if (instance.token === key) {
+      // An instance deleted from the database must not trigger a TypeError
+      // (and another runtime.error) while checking an obsolete client token.
+      if (instance?.token === key) {
         return next();
       }
     } else {

@@ -2,6 +2,7 @@ export const DIAGNOSTIC_LEVELS = ['info', 'warn', 'error'] as const;
 export const DIAGNOSTIC_CATEGORIES = ['http', 'error', 'connection', 'call', 'runtime', 'frontend', 'system'] as const;
 export const DIAGNOSTIC_CODES = [
   'http.request',
+  'instance.not_found',
   'webhook.delivery',
   'runtime.started',
   'runtime.sample',
