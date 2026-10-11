@@ -86,12 +86,16 @@ async function harness(t, windowMs = 30) {
     try { Promise.resolve(fn(req, res, next)).catch(next); }
     catch (error) { next(error); }
   };
-  app.get('/instance/connectionState/:instanceName',
+  const instanceRoutes = express.Router();
+  instanceRoutes.get('/connectionState/:instanceName',
     wrapped(authGuard.apikey), wrapped(instanceExistsGuard),
     (req, res) => res.json({ instance: { instanceName: req.params.instanceName, state: 'close' } }));
-  app.post('/message/sendText/:instanceName',
+  app.use('/instance', instanceRoutes);
+  const messageRoutes = express.Router();
+  messageRoutes.post('/sendText/:instanceName',
     wrapped(authGuard.apikey), wrapped(instanceExistsGuard),
     (_req, res) => res.status(201).json({ sent: true }));
+  app.use('/message', messageRoutes);
   app.get('/other-resource', (_req, _res, next) => next(Object.assign(new Error('Missing'), { status: 404 })));
   app.get('/broken-resource', (_req, _res, next) => next(Object.assign(new Error('Broken'), { status: 503 })));
   let reportableErrors = 0;
