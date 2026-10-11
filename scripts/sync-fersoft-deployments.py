@@ -14,16 +14,16 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 CHANNELS = ('develop', 'production')
 FULL_STACK_DEFAULTS = {
-    'COMPOSE_PROFILES': 'operations,nats,kafka,mysql,traccar',
+    'COMPOSE_PROFILES': 'operations',
     'OPERATIONS_ENABLED': 'true',
-    'NATS_ENABLED': 'true',
-    'KAFKA_ENABLED': 'true',
-    'KAFKA_AUTO_CREATE_TOPICS': 'true',
-    'MYSQL_SERVICE_ENABLED': 'true',
-    'TRACCAR_ENABLED': 'true',
-    'TRACCAR_MODE': 'internal',
-    'TRACCAR_REPLICAS': '1',
-    'FINDHUB_MIN_TRACKING_INTERVAL_SECONDS': '0',
+    'NATS_ENABLED': 'false',
+    'KAFKA_ENABLED': 'false',
+    'KAFKA_AUTO_CREATE_TOPICS': 'false',
+    'MYSQL_SERVICE_ENABLED': 'false',
+    'TRACCAR_ENABLED': 'false',
+    'TRACCAR_MODE': 'disabled',
+    'TRACCAR_REPLICAS': '0',
+    'FINDHUB_MIN_TRACKING_INTERVAL_SECONDS': '30',
     'FINDHUB_STORE_POSITION_HISTORY': 'true',
     'SERVER_DISABLE_DOCS': 'false',
     'SERVER_DISABLE_MANAGER': 'false',
@@ -103,7 +103,7 @@ def environment_for(channel):
         text = ops.set_value(text, key, value)
     header = (
         '# FERSOFT FULL STACK: um compose, um .env e os volumes existentes.\n'
-        '# Todos os services opcionais sao selecionados aqui; nao use arquivos auxiliares.\n'
+        '# Servicos opcionais desativados por padrao; ativacao explicita sem excluir dados.\n'
         '# Transcricao e ditado sao opt-in no servico nativo unico; nenhum provider depende deles.\n'
     )
     text = text.replace(
@@ -132,8 +132,8 @@ Os workers anteriores não integram mais os manifests, imagens ou dependências 
 O perfil `transcription` é opcional e não é incluído por padrão.
 Nenhum envio/recebimento, áudio, vídeo, PTT, chamada ou provider depende do ASR.
 
-A full stack mantém os perfis `operations,nats,kafka,mysql,traccar` e seus serviços.
-Para habilitar fala, acrescente `transcription` sem remover outros perfis, configure
+A instalação nova habilita somente `operations` por padrão. Kafka, ZooKeeper, NATS, MySQL alternativo e Traccar continuam disponíveis por perfis opcionais.
+Para habilitar fala, acrescente `transcription` quando necessário e configure
 `SPEECH_ENABLED`, `TRANSCRIPTION_ENABLED`, `DICTATION_ENABLED` e
 `MANAGER_FEATURE_TRANSCRIPTION` explicitamente, e provisione o modelo nativo com checksum.
 Não copie o exemplo sobre um `.env` instalado. Migre o seletor de motor/modelo antes
