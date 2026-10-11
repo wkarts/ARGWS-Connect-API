@@ -36,14 +36,18 @@ class Redis {
     try {
       // connect() is asynchronous; synchronous try/catch alone never catches
       // its rejection. Keep one in-flight attempt and one client identity.
-      this.connecting = this.client.connect().then(() => {
-        this.retryAttempts = 0;
-      }).catch((error: unknown) => {
-        this.logger.error(error);
-        this.scheduleRetry();
-      }).finally(() => {
-        this.connecting = null;
-      });
+      this.connecting = this.client
+        .connect()
+        .then(() => {
+          this.retryAttempts = 0;
+        })
+        .catch((error: unknown) => {
+          this.logger.error(error);
+          this.scheduleRetry();
+        })
+        .finally(() => {
+          this.connecting = null;
+        });
     } catch (error) {
       this.logger.error(error);
       this.scheduleRetry();
