@@ -205,9 +205,11 @@ export class PusherController extends EventController implements EventController
         }
         try {
           if (this.globalPusherClient) {
-            void Promise.resolve(this.globalPusherClient.trigger(instanceName, eventName, pusherData)).catch((error) => {
-              this.logger.error(error);
-            });
+            void Promise.resolve(this.globalPusherClient.trigger(instanceName, eventName, pusherData)).catch(
+              (error) => {
+                this.logger.error(error);
+              },
+            );
           } else {
             this.logger.error('Global Pusher client not initialized');
           }
