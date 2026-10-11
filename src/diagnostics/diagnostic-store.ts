@@ -30,6 +30,8 @@ type Segment = {
   categories: Record<string, number>;
 };
 type Cursor = { timestamp: string; id: string };
+export type DiagnosticCleanupMode = 'all' | 'older-than';
+type ManualCleanupPlan = { id: string; mode: DiagnosticCleanupMode; olderThanDays: number; expiresAt: number };
 
 export class DiagnosticValidationError extends Error {
   readonly status = 400;
@@ -148,7 +150,7 @@ function waitFor<T>(operation: Promise<T>, signal?: AbortSignal): Promise<T> {
 function replacementNames(header: unknown, current: string): string[] | undefined {
   const value = header as { diagnosticSegment?: number; replaces?: unknown };
   if (!value || value.diagnosticSegment !== 1 || !Array.isArray(value.replaces)) return undefined;
-  if (value.replaces.length < 2 || value.replaces.length > 64) return undefined;
+  if (value.replaces.length < 1 || value.replaces.length > 64) return undefined;
   if (!value.replaces.every((name) => typeof name === 'string' && SEGMENT.test(name) && name !== current))
     return undefined;
   return value.replaces;
@@ -167,6 +169,7 @@ export class DiagnosticStore {
   private initializing?: Promise<void>;
   private writing?: Promise<void>;
   private settingsWrite: Promise<unknown> = Promise.resolve();
+  private readonly cleanupPlans = new Map<string, ManualCleanupPlan>();
   private pruning: Promise<void> = Promise.resolve();
   private timer?: ReturnType<typeof setTimeout>;
   private sequence = 0;
@@ -606,6 +609,134 @@ export class DiagnosticStore {
       counts,
       categories,
     };
+  }
+
+  /** Manual pruning uses independent one-time plans; automatic retention and disk quotas are unchanged. */
+  private validateCleanup(mode: DiagnosticCleanupMode, olderThanDays: number): void {
+    if (!['all', 'older-than'].includes(mode) ||
+      !Number.isInteger(olderThanDays) ||
+      (mode === 'older-than' && (olderThanDays < 1 || olderThanDays > 30)) ||
+      (mode === 'all' && olderThanDays !== 0))
+      invalid('Seleção de limpeza inválida; informe 1 a 30 dias ou apagar tudo.');
+  }
+
+  private maintain<T>(action: () => Promise<T>): Promise<T> {
+    const operation = this.pruning.then(action);
+    this.pruning = operation.then(() => undefined, () => undefined);
+    return operation;
+  }
+
+  async previewCleanup(mode: DiagnosticCleanupMode, olderThanDays = 0) {
+    this.validateCleanup(mode, olderThanDays);
+    await this.flush();
+    if (!this.persistent) throw new Error('Histórico persistente indisponível.');
+    return this.maintain(async () => {
+      const cutoff = mode === 'all' ? Infinity : this.now() - olderThanDays * 86400000;
+      let count = 0;
+      let bytes = 0;
+      let segments = 0;
+      for (const segment of this.segments.values()) {
+        if (segment.oldest > cutoff) continue;
+        let matches = segment.count;
+        let size = segment.bytes;
+        if (segment.newest > cutoff) {
+          matches = 0; size = 0;
+          for await (const event of this.readSegment(segment.name)) {
+            if (Date.parse(event.timestamp) <= cutoff) {
+              matches++;
+              size += Buffer.byteLength(JSON.stringify(event) + '\n');
+            }
+          }
+        }
+        if (matches) { count += matches; bytes += size; segments++; }
+      }
+      const id = randomUUID();
+      const expiresAt = this.now() + 120000;
+      this.cleanupPlans.set(id, { id, mode, olderThanDays, expiresAt });
+      for (const [key, plan] of this.cleanupPlans) if (plan.expiresAt <= this.now()) this.cleanupPlans.delete(key);
+      while (this.cleanupPlans.size > 8) this.cleanupPlans.delete(this.cleanupPlans.keys().next().value);
+      return {
+        planId: id, expiresAt: new Date(expiresAt).toISOString(),
+        mode, olderThanDays, eligibleEvents: count, estimatedBytes: bytes,
+        affectedSegments: segments, automaticRetentionDays: this.config.retentionDays,
+        automaticMaxDiskMB: this.config.maxDiskMB,
+      };
+    });
+  }
+
+  async executeCleanup(input: { planId: string; confirmation: string }) {
+    if (!input || typeof input.planId !== 'string' ||
+      input.confirmation !== 'LIMPAR LOGS') invalid('Confirmação de limpeza inválida.');
+    const plan = this.cleanupPlans.get(input.planId);
+    if (!plan || plan.expiresAt <= this.now()) invalid('Prévia expirada. Gere outra prévia.');
+    this.cleanupPlans.delete(plan.id);
+    await this.flush();
+    if (!this.persistent) throw new Error('Histórico persistente indisponível.');
+    return this.maintain(async () => {
+      const cutoff = plan.mode === 'all' ? Infinity : this.now() - plan.olderThanDays * 86400000;
+      let removedEvents = 0;
+      let releasedBytes = 0;
+      let skippedSegments = 0;
+      for (const segment of [...this.segments.values()]) {
+        if (segment.oldest > cutoff) continue;
+        if (this.readers.has(segment.name)) { skippedSegments++; continue; }
+        if (segment.newest <= cutoff) {
+          await fs.unlink(join(this.dir, segment.name)).catch((error) => {
+            if (error.code !== 'ENOENT') throw error;
+          });
+          this.segments.delete(segment.name);
+          removedEvents += segment.count;
+          releasedBytes += segment.bytes;
+          continue;
+        }
+        const kept: DiagnosticEvent[] = [];
+        let removed = 0;
+        const wasCorrupt = this.storageError;
+        for await (const event of this.readSegment(segment.name)) {
+          if (Date.parse(event.timestamp) <= cutoff) removed++;
+          else kept.push(event);
+        }
+        if (!wasCorrupt && this.storageError) throw new Error('Segmento inválido; limpeza parcial interrompida.');
+        if (!removed) continue;
+        // Atomic replacement header allows recovery after a crash without duplicate events.
+        // Single-source headers extend the existing multi-source compaction protocol.
+        const replacementName = 'events-' + this.runtimeId + '-' +
+          String(this.now()).padStart(13, '0') + '-' + String(this.sequence++).padStart(6, '0') + '.jsonl';
+        const replacement: Segment = {
+          name: replacementName, bytes: 0, count: 0,
+          oldest: Infinity, newest: 0, counts: {}, categories: {},
+        };
+        let content = JSON.stringify({ diagnosticSegment: 1, replaces: [segment.name] }) + '\n';
+        for (const event of kept) {
+          content += JSON.stringify(event) + '\n';
+          this.count(replacement, event);
+        }
+        const temporary = join(this.dir, replacementName + '.tmp');
+        try {
+          await fs.writeFile(temporary, content, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+          await fs.rename(temporary, join(this.dir, replacementName));
+          replacement.bytes = Buffer.byteLength(content);
+          this.segments.set(replacementName, replacement);
+          this.segments.delete(segment.name);
+          this.obsolete.add(segment.name);
+          await fs.unlink(join(this.dir, segment.name)).catch((error) => {
+            if (error.code !== 'ENOENT') throw error;
+          });
+          this.obsolete.delete(segment.name);
+          removedEvents += removed;
+          releasedBytes += Math.max(0, segment.bytes - replacement.bytes);
+        } finally {
+          await fs.unlink(temporary).catch(() => undefined);
+        }
+      }
+      return {
+        mode: plan.mode, olderThanDays: plan.olderThanDays,
+        removedEvents, releasedBytes, skippedSegments,
+        partial: skippedSegments > 0,
+        automaticRetentionDays: this.config.retentionDays,
+        automaticMaxDiskMB: this.config.maxDiskMB,
+      };
+    });
   }
 
   updateSettings(input: Partial<Settings>): Promise<Settings> {
