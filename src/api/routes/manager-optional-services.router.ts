@@ -27,7 +27,8 @@ export class ManagerOptionalServicesRouter {
       const input = req.body;
       if (!input || typeof input !== 'object' || Array.isArray(input) ||
         Object.keys(input).some((key) => !['version', 'enabled', 'confirmImpact'].includes(key))) {
-        return res.status(400).json({ error: 'Configuração inválida.' });
+        res.status(400).json({ error: 'Configuração inválida.' });
+        return;
       }
       const service = await this.service.save({
         service: String(req.params.service || ''),
