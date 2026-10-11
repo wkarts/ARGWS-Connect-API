@@ -208,15 +208,21 @@ export class ManagerOptionalServicesService {
       if (prior === desired && observed.active === desired && (!desired || observed.healthy)) {
         return (await this.listing()).find((entry) => entry.id === id)!;
       }
+      // Prevent new events or audio jobs from entering a service being stopped.
+      // The prior runtime state is restored if the host operation fails.
+      if (!desired) this.applyLocal(id, false);
       if (observed.active !== desired || (desired && !observed.healthy)) {
         try {
           observed = await serviceControlClient.transition(id, desired ? 'start' : 'stop');
         } catch {
+          if (!desired) this.applyLocal(id, prior);
           throw new OptionalServicesError('Não foi possível alterar os containers. Nenhuma preferência foi gravada.', 503);
         }
       }
-      if (observed.active !== desired || (desired && !observed.healthy))
+      if (observed.active !== desired || (desired && !observed.healthy)) {
+        if (!desired) this.applyLocal(id, prior);
         throw new OptionalServicesError('O serviço não atingiu o estado solicitado. Nenhuma preferência foi gravada.', 503);
+      }
 
       if (prior === desired) {
         await this.emitLocalState(id, desired).catch(() => undefined);
@@ -236,6 +242,7 @@ export class ManagerOptionalServicesService {
         if (observed.active !== prior) {
           await serviceControlClient.transition(id, prior ? 'start' : 'stop').catch(() => undefined);
         }
+        this.applyLocal(id, prior);
         throw error;
       }
       try {
