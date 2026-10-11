@@ -5,6 +5,7 @@ Only deployment files are generated. Runtime secrets and installed stacks are
 never opened by this repository maintenance command. --check is read-only.
 """
 import argparse
+import difflib
 import json
 import re
 from pathlib import Path
@@ -290,6 +291,12 @@ def main():
             if not args.check:
                 target.write_text(text)
     if args.check and changed:
+        for target_path in changed:
+            expected = generate(args.root)[target_path]
+            existing = (args.root / target_path).read_text() if (args.root / target_path).exists() else ''
+            lines = list(difflib.unified_diff(existing.splitlines(keepends=True), expected.splitlines(keepends=True),
+                                              fromfile=target_path, tofile=target_path + ' (generated)'))
+            print(''.join(lines[:60]))
         raise SystemExit('Operations deployment templates out of sync: ' + ', '.join(changed))
     print('Operations deployment contract: ' + ('verified' if args.check else f'{len(changed)} files synchronized'))
 
