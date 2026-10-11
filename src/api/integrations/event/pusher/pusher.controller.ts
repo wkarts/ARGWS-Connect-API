@@ -14,7 +14,6 @@ export class PusherController extends EventController implements EventController
   private pusherConfig: ConfigPusher = configService.get<ConfigPusher>('PUSHER');
   constructor(prismaRepository: PrismaRepository, waMonitor: WAMonitoringService) {
     super(prismaRepository, waMonitor, configService.get<ConfigPusher>('PUSHER')?.ENABLED, 'pusher');
-    this.init();
   }
   public async init(): Promise<void> {
     if (!this.status) {
@@ -129,38 +128,42 @@ export class PusherController extends EventController implements EventController
     if (!this.status) {
       return;
     }
-    const instance = (await this.get(instanceName)) as wa.LocalPusher;
     const we = event.replace(/[.-]/gm, '_').toUpperCase();
+    const globalEnabled = Boolean(this.pusherConfig.GLOBAL?.ENABLED && this.pusherConfig.EVENTS?.[we]);
+    const instance = local ? ((await this.get(instanceName)) as wa.LocalPusher) : null;
+    const localEnabled = Boolean(instance?.enabled && Array.isArray(instance.events) && instance.events.includes(we));
+    // Check delivery eligibility before building/limiting a payload. Otherwise events
+    // that are not routed to Pusher generate misleading oversize errors.
+    if (!localEnabled && !globalEnabled) return;
     const enabledLog = configService.get<Log>('LOG').LEVEL.includes('WEBHOOKS');
     const eventName = event.replace(/_/g, '.').toLowerCase();
+    // Do not mutate the shared provider event before it reaches other integrations.
+    let pusherEventData = data;
+    if (event === 'qrcode.updated' && data?.qrcode && typeof data.qrcode === 'object') {
+      pusherEventData = { ...data, qrcode: { ...data.qrcode } };
+      delete pusherEventData.qrcode.base64;
+    }
     const pusherData = {
       ...(extra ?? {}),
       event,
       instance: instanceName,
-      data,
+      data: pusherEventData,
       destination: instance?.appId || this.pusherConfig.GLOBAL?.APP_ID,
       date_time: dateTime,
       sender,
       server_url: serverUrl,
       apikey: apiKey,
     };
-    if (event == 'qrcode.updated') {
-      delete pusherData.data.qrcode.base64;
-    }
     const payload = JSON.stringify(pusherData);
     const payloadSize = Buffer.byteLength(payload, 'utf8');
     const MAX_SIZE = 10240;
     if (payloadSize > MAX_SIZE) {
-      this.logger.error({
-        local: `${origin}.sendData-Pusher`,
-        message: 'Payload size exceeds Pusher limit',
-        event,
-        instanceName,
-        payloadSize,
-      });
+      // Mark the failure with a safe allowlisted code. No message body is logged.
+      const error = Object.assign(new RangeError('Pusher payload exceeds 10 KiB'), { code: 'ERR_OUT_OF_RANGE' });
+      this.logger.error(error);
       return;
     }
-    if (local && instance && instance.enabled) {
+    if (localEnabled) {
       const pusherLocalEvents = instance.events;
       if (Array.isArray(pusherLocalEvents) && pusherLocalEvents.includes(we)) {
         if (enabledLog) {
@@ -173,7 +176,11 @@ export class PusherController extends EventController implements EventController
         try {
           const pusher = this.pusherClients[instanceName];
           if (pusher) {
-            pusher.trigger(instanceName, eventName, pusherData);
+            // Pusher.trigger is promise-based; a rejected delivery must never become
+            // an unhandledRejection that affects HTTP/WhatsApp event processing.
+            void Promise.resolve(pusher.trigger(instanceName, eventName, pusherData)).catch((error) => {
+              this.logger.error(error);
+            });
           } else {
             this.logger.error(`Pusher client not found for instance ${instanceName}`);
           }
@@ -186,7 +193,7 @@ export class PusherController extends EventController implements EventController
         }
       }
     }
-    if (this.pusherConfig.GLOBAL?.ENABLED) {
+    if (globalEnabled) {
       const globalEvents = this.pusherConfig.EVENTS;
       if (globalEvents[we]) {
         if (enabledLog) {
@@ -198,7 +205,9 @@ export class PusherController extends EventController implements EventController
         }
         try {
           if (this.globalPusherClient) {
-            this.globalPusherClient.trigger(instanceName, eventName, pusherData);
+            void Promise.resolve(this.globalPusherClient.trigger(instanceName, eventName, pusherData)).catch((error) => {
+              this.logger.error(error);
+            });
           } else {
             this.logger.error('Global Pusher client not initialized');
           }

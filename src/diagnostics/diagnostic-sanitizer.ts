@@ -105,6 +105,16 @@ const COMPONENTS = new Set([
   'unhandledRejection',
   'native-webhook',
   'meta-webhook',
+  // Known code-defined adapter names only; arbitrary contexts stay anonymized.
+  'PusherController',
+  'WebhookController',
+  'RabbitmqController',
+  'KafkaController',
+  'ChannelStartupService',
+  'Redis',
+  'RedisCache',
+  'SqsController',
+  'PrismaRepository',
   'voice-media',
   'video-media',
 ]);

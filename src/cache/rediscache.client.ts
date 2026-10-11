@@ -6,50 +6,58 @@ class Redis {
   private logger = new Logger('Redis');
   private client: RedisClientType = null;
   private conf: CacheConfRedis;
-  private connected = false;
+  private connecting: Promise<void> | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryAttempts = 0;
 
   constructor() {
     this.conf = configService.get<CacheConf>('CACHE')?.REDIS;
   }
 
   getConnection(): RedisClientType {
-    if (this.connected) {
-      return this.client;
-    } else {
-      this.client = createClient({
-        url: this.conf.URI,
-      });
-
-      this.client.on('connect', () => {
-        this.logger.verbose('redis connecting');
-      });
-
+    // RedisCache instances keep this reference. Never replace it after an
+    // error: that would orphan sockets and reconnect loops across instances.
+    if (!this.client) {
+      this.client = createClient({ url: this.conf.URI });
+      this.client.on('connect', () => this.logger.verbose('redis connecting'));
       this.client.on('ready', () => {
+        this.retryAttempts = 0;
         this.logger.verbose('redis ready');
-        this.connected = true;
       });
-
-      this.client.on('error', () => {
-        this.logger.error('redis disconnected');
-        this.connected = false;
-      });
-
-      this.client.on('end', () => {
-        this.logger.verbose('redis connection ended');
-        this.connected = false;
-      });
-
-      try {
-        this.client.connect();
-        this.connected = true;
-      } catch (e) {
-        this.connected = false;
-        this.logger.error('redis connect exception caught: ' + e);
-        return null;
-      }
-
-      return this.client;
+      this.client.on('error', (error: Error) => this.logger.error(error));
+      this.client.on('end', () => this.logger.verbose('redis connection ended'));
     }
+    this.ensureConnected();
+    return this.client;
+  }
+
+  private ensureConnected(): void {
+    if (!this.client || this.client.isOpen || this.connecting || this.retryTimer) return;
+    try {
+      // connect() is asynchronous; synchronous try/catch alone never catches
+      // its rejection. Keep one in-flight attempt and one client identity.
+      this.connecting = this.client.connect().then(() => {
+        this.retryAttempts = 0;
+      }).catch((error: unknown) => {
+        this.logger.error(error);
+        this.scheduleRetry();
+      }).finally(() => {
+        this.connecting = null;
+      });
+    } catch (error) {
+      this.logger.error(error);
+      this.scheduleRetry();
+    }
+  }
+
+  private scheduleRetry(): void {
+    if (this.retryTimer) return;
+    const delay = Math.min(30_000, 1000 * 2 ** Math.min(this.retryAttempts++, 5));
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      this.ensureConnected();
+    }, delay);
+    this.retryTimer.unref?.();
   }
 }
 

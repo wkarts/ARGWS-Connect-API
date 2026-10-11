@@ -112,15 +112,17 @@ export class EventManager {
 
   public init(httpServer: Server): void {
     this.websocket.init(httpServer);
-    this.rabbitmq.init();
-    this.nats.init();
+    // A broker connection failure is isolated from HTTP startup and cannot
+    // escape as an unhandled Promise rejection.
+    void this.rabbitmq.init().catch((error) => new Logger('RabbitmqController').error(error));
+    void this.nats.init().catch((error) => new Logger('NatsController').error(error));
     void this.sqs.init().catch((error) => {
       const logger = new Logger('SqsController');
       logger.error(error);
       logger.system('SQS indisponível na inicialização. Verifique a configuração e a disponibilidade do serviço.');
     });
-    this.pusher.init();
-    this.kafka.init();
+    void this.pusher.init().catch((error) => new Logger('PusherController').error(error));
+    void this.kafka.init().catch((error) => new Logger('KafkaController').error(error));
   }
 
   public async emit(eventData: {
