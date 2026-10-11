@@ -6,6 +6,7 @@ declared in .env and every runtime bootstrap lives in its image or Compose
 entrypoint.
 """
 import argparse
+import difflib
 import importlib.util
 from pathlib import Path
 
@@ -179,6 +180,13 @@ def main():
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text, encoding='utf-8')
     if args.check and changed:
+        expected = generate()
+        for relative in changed:
+            target = ROOT / relative
+            before = target.read_text(encoding='utf-8') if target.exists() else ''
+            lines = list(difflib.unified_diff(before.splitlines(keepends=True), expected[relative].splitlines(keepends=True),
+                                              fromfile=str(relative), tofile=str(relative) + ' (generated)'))
+            print(''.join(lines[:80]))
         raise SystemExit('Deploys Fersoft desatualizados: ' + ', '.join(changed))
     print('Deploys Fersoft sincronizados: ' + str(len(changed)))
 
