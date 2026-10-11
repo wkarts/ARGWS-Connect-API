@@ -208,7 +208,7 @@ export class SqsController extends EventController implements EventControllerInt
     if (enable) {
       const sqsConfig = configService.get<Sqs>('SQS');
       const eventsFinded = await this.listQueues(prefixName);
-  
+
       for (const event of events) {
         const normalizedEvent =
           sqsConfig.GLOBAL_ENABLED && sqsConfig.GLOBAL_FORCE_SINGLE_QUEUE ? 'singlequeue' : event.toLowerCase();

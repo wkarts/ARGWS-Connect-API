@@ -149,28 +149,48 @@ export class DiagnosticsRouter {
   }
 
   private async previewCleanup(req: Request, res: Response) {
-    await this.read(req, res, async () => {
-      const input = req.body;
-      if (!input || typeof input !== 'object' || Array.isArray(input) ||
+    await this.read(
+      req,
+      res,
+      async () => {
+        const input = req.body;
+        if (
+          !input ||
+          typeof input !== 'object' ||
+          Array.isArray(input) ||
           Object.keys(input).some((key) => !['mode', 'olderThanDays'].includes(key)) ||
           !['all', 'older-than'].includes(input.mode) ||
           !Number.isInteger(input.olderThanDays) ||
           (input.mode === 'all' && input.olderThanDays !== 0) ||
-          (input.mode === 'older-than' && (input.olderThanDays < 1 || input.olderThanDays > 30))) this.invalid();
-      return this.service.previewCleanup({ mode: input.mode, olderThanDays: input.olderThanDays });
-    }, []);
+          (input.mode === 'older-than' && (input.olderThanDays < 1 || input.olderThanDays > 30))
+        )
+          this.invalid();
+        return this.service.previewCleanup({ mode: input.mode, olderThanDays: input.olderThanDays });
+      },
+      [],
+    );
   }
 
   private async executeCleanup(req: Request, res: Response) {
-    await this.read(req, res, async () => {
-      const input = req.body;
-      if (!input || typeof input !== 'object' || Array.isArray(input) ||
+    await this.read(
+      req,
+      res,
+      async () => {
+        const input = req.body;
+        if (
+          !input ||
+          typeof input !== 'object' ||
+          Array.isArray(input) ||
           Object.keys(input).sort().join(',') !== 'confirmation,planId' ||
           typeof input.planId !== 'string' ||
           !/^[0-9a-f-]{36}$/.test(input.planId) ||
-          input.confirmation !== 'LIMPAR LOGS') this.invalid();
-      return this.service.executeCleanup({ planId: input.planId, confirmation: input.confirmation });
-    }, []);
+          input.confirmation !== 'LIMPAR LOGS'
+        )
+          this.invalid();
+        return this.service.executeCleanup({ planId: input.planId, confirmation: input.confirmation });
+      },
+      [],
+    );
   }
 
   private clientEvent(req: Request, res: Response) {

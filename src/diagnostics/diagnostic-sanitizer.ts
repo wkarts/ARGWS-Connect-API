@@ -625,8 +625,12 @@ export function sanitizeDiagnostic(input: unknown, now = Date.now()): Diagnostic
         const status = numeric(read(input, 'status'), 599);
         const aborted = read(input, 'aborted') === true;
         const durationMs = numeric(read(input, 'durationMs'), 86_400_000);
-        level = status >= 500 ? 'error' : status >= 400 || aborted ||
-          (durationMs !== undefined && durationMs >= 5000) ? 'warn' : 'info';
+        level =
+          status >= 500
+            ? 'error'
+            : status >= 400 || aborted || (durationMs !== undefined && durationMs >= 5000)
+              ? 'warn'
+              : 'info';
         details = compact({
           method: token(read(input, 'method'), new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])),
           status,
@@ -761,8 +765,7 @@ export function sanitizeDiagnostic(input: unknown, now = Date.now()): Diagnostic
           const value = numeric(read(input, field));
           if (value !== undefined) details[field] = value;
         }
-        if (typeof details.eventLoopDelayMs === 'number' && details.eventLoopDelayMs >= 1000)
-          level = 'warn';
+        if (typeof details.eventLoopDelayMs === 'number' && details.eventLoopDelayMs >= 1000) level = 'warn';
         break;
       case 'connection.state':
         details = compact({

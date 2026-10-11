@@ -2,11 +2,11 @@ import { PrismaRepository } from '@api/repository/repository.service';
 import { WAMonitoringService } from '@api/services/monitor.service';
 import { Auth, configService, Cors, Log, Websocket } from '@config/env.config';
 import { Logger } from '@config/logger.config';
-import { diagnostics } from '../../../../diagnostics/diagnostics.service';
 import { Server } from 'http';
 import type { Socket } from 'socket.io';
 import { Server as SocketIO } from 'socket.io';
 
+import { diagnostics } from '../../../../diagnostics/diagnostics.service';
 import { EmitData, EventController, EventControllerInterface } from '../event.controller';
 
 export class WebsocketController extends EventController implements EventControllerInterface {
@@ -19,8 +19,12 @@ export class WebsocketController extends EventController implements EventControl
     this.dispatchedEvents++;
     const now = Date.now();
     if (now >= this.nextDispatchSummaryAt) {
-      diagnostics.record({ code: 'transport.dispatch', transport: 'websocket',
-        count: this.dispatchedEvents, windowSeconds: 60 });
+      diagnostics.record({
+        code: 'transport.dispatch',
+        transport: 'websocket',
+        count: this.dispatchedEvents,
+        windowSeconds: 60,
+      });
       this.dispatchedEvents = 0;
       this.nextDispatchSummaryAt = now + 60000;
     }

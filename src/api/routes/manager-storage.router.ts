@@ -30,11 +30,16 @@ export class ManagerStorageRouter {
         throw new ManagerStorageError('Janela de tempo inválida.', 400);
       const until = typeof untilValue === 'string' ? untilValue : undefined;
       res.set('Cache-Control', 'no-store');
-      res.json(await this.service.cleanupHistory({
-        page: numeric(req.query.page, 1), limit: numeric(req.query.limit, 100),
-        ...(until ? { until } : {}),
-      }));
-    } catch (error) { this.fail(error, res); }
+      res.json(
+        await this.service.cleanupHistory({
+          page: numeric(req.query.page, 1),
+          limit: numeric(req.query.limit, 100),
+          ...(until ? { until } : {}),
+        }),
+      );
+    } catch (error) {
+      this.fail(error, res);
+    }
   }
 
   private async policy(res: Response) {

@@ -613,16 +613,21 @@ export class DiagnosticStore {
 
   /** Manual pruning uses independent one-time plans; automatic retention and disk quotas are unchanged. */
   private validateCleanup(mode: DiagnosticCleanupMode, olderThanDays: number): void {
-    if (!['all', 'older-than'].includes(mode) ||
+    if (
+      !['all', 'older-than'].includes(mode) ||
       !Number.isInteger(olderThanDays) ||
       (mode === 'older-than' && (olderThanDays < 1 || olderThanDays > 30)) ||
-      (mode === 'all' && olderThanDays !== 0))
+      (mode === 'all' && olderThanDays !== 0)
+    )
       invalid('Seleção de limpeza inválida; informe 1 a 30 dias ou apagar tudo.');
   }
 
   private maintain<T>(action: () => Promise<T>): Promise<T> {
     const operation = this.pruning.then(action);
-    this.pruning = operation.then(() => undefined, () => undefined);
+    this.pruning = operation.then(
+      () => undefined,
+      () => undefined,
+    );
     return operation;
   }
 
@@ -640,7 +645,8 @@ export class DiagnosticStore {
         let matches = segment.count;
         let size = segment.bytes;
         if (segment.newest > cutoff) {
-          matches = 0; size = 0;
+          matches = 0;
+          size = 0;
           for await (const event of this.readSegment(segment.name)) {
             if (Date.parse(event.timestamp) <= cutoff) {
               matches++;
@@ -648,7 +654,11 @@ export class DiagnosticStore {
             }
           }
         }
-        if (matches) { count += matches; bytes += size; segments++; }
+        if (matches) {
+          count += matches;
+          bytes += size;
+          segments++;
+        }
       }
       const id = randomUUID();
       const expiresAt = this.now() + 120000;
@@ -656,17 +666,22 @@ export class DiagnosticStore {
       for (const [key, plan] of this.cleanupPlans) if (plan.expiresAt <= this.now()) this.cleanupPlans.delete(key);
       while (this.cleanupPlans.size > 8) this.cleanupPlans.delete(this.cleanupPlans.keys().next().value);
       return {
-        planId: id, expiresAt: new Date(expiresAt).toISOString(),
-        mode, olderThanDays, eligibleEvents: count, estimatedBytes: bytes,
-        affectedSegments: segments, automaticRetentionDays: this.config.retentionDays,
+        planId: id,
+        expiresAt: new Date(expiresAt).toISOString(),
+        mode,
+        olderThanDays,
+        eligibleEvents: count,
+        estimatedBytes: bytes,
+        affectedSegments: segments,
+        automaticRetentionDays: this.config.retentionDays,
         automaticMaxDiskMB: this.config.maxDiskMB,
       };
     });
   }
 
   async executeCleanup(input: { planId: string; confirmation: string }) {
-    if (!input || typeof input.planId !== 'string' ||
-      input.confirmation !== 'LIMPAR LOGS') invalid('Confirmação de limpeza inválida.');
+    if (!input || typeof input.planId !== 'string' || input.confirmation !== 'LIMPAR LOGS')
+      invalid('Confirmação de limpeza inválida.');
     const plan = this.cleanupPlans.get(input.planId);
     if (!plan || plan.expiresAt <= this.now()) invalid('Prévia expirada. Gere outra prévia.');
     this.cleanupPlans.delete(plan.id);
@@ -679,7 +694,10 @@ export class DiagnosticStore {
       let skippedSegments = 0;
       for (const segment of [...this.segments.values()]) {
         if (segment.oldest > cutoff) continue;
-        if (this.readers.has(segment.name)) { skippedSegments++; continue; }
+        if (this.readers.has(segment.name)) {
+          skippedSegments++;
+          continue;
+        }
         if (segment.newest <= cutoff) {
           await fs.unlink(join(this.dir, segment.name)).catch((error) => {
             if (error.code !== 'ENOENT') throw error;
@@ -700,11 +718,22 @@ export class DiagnosticStore {
         if (!removed) continue;
         // Atomic replacement header allows recovery after a crash without duplicate events.
         // Single-source headers extend the existing multi-source compaction protocol.
-        const replacementName = 'events-' + this.runtimeId + '-' +
-          String(this.now()).padStart(13, '0') + '-' + String(this.sequence++).padStart(6, '0') + '.jsonl';
+        const replacementName =
+          'events-' +
+          this.runtimeId +
+          '-' +
+          String(this.now()).padStart(13, '0') +
+          '-' +
+          String(this.sequence++).padStart(6, '0') +
+          '.jsonl';
         const replacement: Segment = {
-          name: replacementName, bytes: 0, count: 0,
-          oldest: Infinity, newest: 0, counts: {}, categories: {},
+          name: replacementName,
+          bytes: 0,
+          count: 0,
+          oldest: Infinity,
+          newest: 0,
+          counts: {},
+          categories: {},
         };
         let content = JSON.stringify({ diagnosticSegment: 1, replaces: [segment.name] }) + '\n';
         for (const event of kept) {
@@ -730,8 +759,11 @@ export class DiagnosticStore {
         }
       }
       return {
-        mode: plan.mode, olderThanDays: plan.olderThanDays,
-        removedEvents, releasedBytes, skippedSegments,
+        mode: plan.mode,
+        olderThanDays: plan.olderThanDays,
+        removedEvents,
+        releasedBytes,
+        skippedSegments,
         partial: skippedSegments > 0,
         automaticRetentionDays: this.config.retentionDays,
         automaticMaxDiskMB: this.config.maxDiskMB,
