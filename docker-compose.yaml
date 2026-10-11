@@ -105,6 +105,8 @@ services:
         max-file: ${DOCKER_LOG_MAX_FILE:-5}
   api:
     image: ${ARGWS_CONNECT_API_IMAGE:-ghcr.io/wkarts/argws-connect-api:latest}
+    cpu_shares: 1024
+    stop_grace_period: 120s
     pull_policy: always
     container_name: argws_connect_api
     restart: unless-stopped
@@ -174,6 +176,7 @@ services:
     volumes:
       - ${ARGWS_CONNECT_INSTANCES_DATA_PATH:-./volumes/instances}:/argws-connect/instances
       - ${SPEECH_MODELS_HOST_PATH:-./models}:/models
+      - ${ARGWS_CONNECT_SERVICE_CONTROL_DATA_PATH:-./volumes/service-control}:/run/connect-service-control:ro
     networks:
       - argws-connect-net
     healthcheck:
