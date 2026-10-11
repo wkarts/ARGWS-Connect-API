@@ -68,7 +68,7 @@ export class ManagerOptionalServicesService {
       this.inFlight.add(row.service);
       try {
         const actual = await serviceControlClient.status(row.service);
-        if (actual.active !== Boolean(row.enabled)) {
+        if (actual.active !== Boolean(row.enabled) || (row.enabled && !actual.healthy)) {
           await serviceControlClient.transition(row.service, row.enabled ? 'start' : 'stop');
         }
       } catch {
@@ -205,10 +205,10 @@ export class ManagerOptionalServicesService {
       catch { throw new OptionalServicesError('Controlador seguro do host indisponível.', 503); }
 
       const desired = input.enabled;
-      if (prior === desired && observed.active === desired) {
+      if (prior === desired && observed.active === desired && (!desired || observed.healthy)) {
         return (await this.listing()).find((entry) => entry.id === id)!;
       }
-      if (observed.active !== desired) {
+      if (observed.active !== desired || (desired && !observed.healthy)) {
         try {
           observed = await serviceControlClient.transition(id, desired ? 'start' : 'stop');
         } catch {
