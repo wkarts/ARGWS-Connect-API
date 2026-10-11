@@ -409,6 +409,8 @@ services:
     profiles: [traccar]
     image: ${ARGWS_CONNECT_TRACCAR_IMAGE:-ghcr.io/wkarts/argws-connect-traccar:6.15.3-alpine}
     restart: unless-stopped
+    cpu_shares: 384
+    stop_grace_period: 90s
     depends_on:
       traccar-postgres-argws-connect-canonical:
         condition: service_healthy
@@ -447,6 +449,8 @@ services:
     profiles: [traccar]
     image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
     restart: unless-stopped
+    cpu_shares: 512
+    stop_grace_period: 120s
     environment:
       POSTGRES_DB: traccar
       POSTGRES_USER: traccar
@@ -659,6 +663,8 @@ services:
     image: ghcr.io/wkarts/argws-connect-node:22-bookworm-slim
     pull_policy: always
     restart: unless-stopped
+    cpu_shares: 128
+    stop_grace_period: 30s
     depends_on:
       traccar-argws-connect-canonical:
         condition: service_healthy
