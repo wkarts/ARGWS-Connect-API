@@ -202,6 +202,9 @@ export class ManagerStorageService {
         throw new ManagerStorageError('Regra por recurso inválida ou duplicada.', 400);
       }
       seen.add(resource);
+      if (candidate.enabled && !candidate.allowReferencedMedia) {
+        throw new ManagerStorageError('Ative autorização explícita para automatizar mídias referenciadas.', 400);
+      }
       if (candidate.enabled && candidate.allowReferencedMedia &&
           input.confirmation !== 'ATIVAR EXCLUSAO AUTOMATICA') {
         throw new ManagerStorageError('Confirme ATIVAR EXCLUSAO AUTOMATICA para mídias ainda referenciadas.', 400);
@@ -251,7 +254,7 @@ export class ManagerStorageService {
     this.scheduling = true;
     const delegate = (this.prismaRepository as any).storageCleanupPolicy;
     const now = new Date();
-    const leaseUntil = new Date(Date.now() + 30 * 60_000);
+    const leaseUntil = new Date(Math.ceil(Date.now() / 1000) * 1000 + 30 * 60_000);
     let claimed = false;
     let intervalHours = 24;
     let incomplete = false;
@@ -495,6 +498,7 @@ export class ManagerStorageService {
             id: true,
             instanceId: true,
             key: true,
+            messageTimestamp: true,
             Media: { select: { fileName: true } },
           },
         });
@@ -502,6 +506,7 @@ export class ManagerStorageService {
           !current ||
           current.instanceId !== candidate.instanceId ||
           remoteJid(current.key) !== 'status@broadcast' ||
+          (plan.olderThanDays && Number(current.messageTimestamp) > Math.floor(Date.now() / 1000) - plan.olderThanDays * 86400) ||
           (plan.scope === 'instance' && current.instanceId !== plan.instanceId)
         ) {
           skipped += 1;
@@ -509,12 +514,19 @@ export class ManagerStorageService {
         }
 
         const fileName = current.Media?.fileName ? String(current.Media.fileName) : '';
+        if (fileName !== (candidate.fileName || '')) {
+          skipped += 1;
+          continue;
+        }
         if (fileName && !managedObjectKey(fileName)) {
           failed += 1;
           failures.push(`${candidate.messageId}: nome de arquivo não gerenciado`);
           continue;
         }
-        if (fileName && !(await deleteStoredFile(fileName))) {
+        const hasSharedReferences = fileName && (await (this.prismaRepository.media as any).count({
+          where: { fileName, messageId: { not: candidate.messageId } },
+        })) > 0;
+        if (fileName && !hasSharedReferences && !(await deleteStoredFile(fileName))) {
           failed += 1;
           failures.push(`${candidate.messageId}: MinIO não confirmou a remoção`);
           continue;
@@ -522,7 +534,7 @@ export class ManagerStorageService {
 
         await (this.prismaRepository.message as any).deleteMany({ where: { id: candidate.messageId } });
         removed += 1;
-        freedBytes += candidate.bytes;
+        if (!hasSharedReferences) freedBytes += candidate.bytes;
       } catch (error) {
         failed += 1;
         failures.push(`${candidate.messageId}: ${error?.message || 'falha inesperada'}`);
@@ -674,13 +686,17 @@ export class ManagerStorageService {
           (plan.scope === 'instance' && current.instanceId !== plan.instanceId) ||
           (plan.resource !== 'all' && resourceFor(current) !== plan.resource)) return 'skipped';
       if (plan.olderThanDays && (!current.createdAt || new Date(current.createdAt).getTime() > cutoff)) return 'skipped';
-      const shared = (await media.count({ where: { fileName: current.fileName } })) > 1;
-      if (!shared && !(await deleteStoredFile(current.fileName))) {
-        throw new ManagerStorageError('Não foi possível apagar a mídia física.', 503);
-      }
-      const result = await media.deleteMany({ where: { id: current.id, fileName: current.fileName, instanceId: current.instanceId } });
+      // Commit the unlink before deleting the physical object. A MinIO failure
+      // then leaves a reclaimable orphan instead of a dangling database reference.
+      const result = await media.deleteMany({
+        where: { id: current.id, fileName: current.fileName, instanceId: current.instanceId },
+      });
       if (!result?.count) throw new ManagerStorageError('Mídia alterada durante a execução.', 409);
-      return shared ? 'shared' : 'removed';
+      if (await media.count({ where: { fileName: current.fileName } })) return 'shared';
+      if (!(await deleteStoredFile(current.fileName))) {
+        throw new ManagerStorageError('Mídia desvinculada. O objeto órfão poderá ser recuperado na próxima limpeza.', 503);
+      }
+      return 'removed';
     }
     if (plan.scope !== 'global' || (plan.resource !== 'all' && plan.resource !== 'untracked')) return 'skipped';
     // Cross-check database at execution time, including media created since preview.

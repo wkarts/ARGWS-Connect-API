@@ -68,8 +68,10 @@ function stamp(value: unknown) {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString('pt-BR')
 }
 function chooseResource(resource: string) {
+  if (selectedResource.value !== resource) {
+    olderThanDays.value = resource === 'status-broadcast' ? 1 : 0
+  }
   selectedResource.value = resource
-  olderThanDays.value = resource === 'status-broadcast' ? 1 : 0
 }
 
 async function reload() {
@@ -322,7 +324,7 @@ onMounted(reload)
       <template v-else-if="activeTab === 'resources'">
         <PanelCard title="Gerenciamento por recurso" description="Escolha um recurso para simular a exclusão por idade ou liberar o armazenamento manualmente.">
           <div class="storage-clean-controls">
-            <label class="field"><span>Recurso</span><select class="select" v-model="selectedResource" @change="chooseResource(selectedResource)">
+            <label class="field"><span>Recurso</span><select class="select" v-model="selectedResource" @change="olderThanDays = selectedResource === 'status-broadcast' ? 1 : 0">
               <option value="status-broadcast">Status/broadcast</option><option value="all">Todos os recursos gerenciados</option>
               <option v-if="!selectedInstance" value="untracked">Objetos órfãos gerenciados</option>
               <option v-for="item in storageResources.filter((item) => item.key !== 'status-broadcast')" :key="item.key" :value="item.key">{{ item.label }}</option>
