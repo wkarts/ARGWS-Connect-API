@@ -345,6 +345,8 @@ services:
         condition: service_healthy
     profiles: ["kafka", "extended"]
     image: ${ARGWS_CONNECT_ZOOKEEPER_IMAGE:-ghcr.io/wkarts/argws-connect-zookeeper:7.5.0}
+    cpu_shares: 256
+    stop_grace_period: 90s
     pull_policy: always
     container_name: zookeeper-argws-connect-canonical
     restart: unless-stopped
@@ -355,6 +357,12 @@ services:
     volumes:
       - ${ARGWS_CONNECT_ZOOKEEPER_DATA_PATH:-./volumes/zookeeper/data}:/var/lib/zookeeper/data
       - ${ARGWS_CONNECT_ZOOKEEPER_LOG_PATH:-./volumes/zookeeper/log}:/var/lib/zookeeper/log
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/2181"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
     networks:
       argws-connect-canonical-net:
         aliases: [zookeeper-argws-connect-canonical]
@@ -362,12 +370,14 @@ services:
   kafka-argws-connect-canonical:
     profiles: ["kafka", "extended"]
     image: ${ARGWS_CONNECT_KAFKA_IMAGE:-ghcr.io/wkarts/argws-connect-kafka:7.5.0}
+    cpu_shares: 256
+    stop_grace_period: 90s
     pull_policy: always
     container_name: kafka-argws-connect-canonical
     restart: unless-stopped
     depends_on:
       zookeeper-argws-connect-canonical:
-        condition: service_started
+        condition: service_healthy
       volume-init-argws-connect-canonical:
         condition: service_healthy
     environment:
@@ -382,6 +392,12 @@ services:
     expose: ["9092"]
     volumes:
       - ${ARGWS_CONNECT_KAFKA_DATA_PATH:-./volumes/kafka}:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9092"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
     networks:
       argws-connect-canonical-net:
         aliases: [kafka-argws-connect-canonical]
