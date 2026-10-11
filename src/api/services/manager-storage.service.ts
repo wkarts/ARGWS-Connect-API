@@ -146,7 +146,6 @@ export class ManagerStorageService {
 
   constructor(private readonly prismaRepository: StorageRepository) {}
 
-
   /** Persisted, optimistic-lock policy. Automatic deletion defaults ONLY to expired status. */
 
   public async cleanupHistory(limit = 30) {
@@ -155,7 +154,8 @@ export class ManagerStorageService {
       take: Math.min(100, Math.max(1, positiveInteger(limit, 30, 100))),
     });
     return rows.map((item: any) => ({
-      ...item, freedBytes: Number(item.freedBytes || 0),
+      ...item,
+      freedBytes: Number(item.freedBytes || 0),
     }));
   }
 
@@ -181,36 +181,58 @@ export class ManagerStorageService {
   }
 
   public async saveCleanupPolicy(input: any) {
-    if (!input || !Number.isInteger(input.version) || typeof input.enabled !== 'boolean' ||
-        typeof input.orphanCleanupEnabled !== 'boolean') {
+    if (
+      !input ||
+      !Number.isInteger(input.version) ||
+      typeof input.enabled !== 'boolean' ||
+      typeof input.orphanCleanupEnabled !== 'boolean'
+    ) {
       throw new ManagerStorageError('Política de armazenamento inválida.', 400);
     }
-    const bounded = (value: unknown, max: number) => Number.isInteger(value) && Number(value) >= 24 && Number(value) <= max;
-    if (!bounded(input.statusRetentionHours, 24 * 3650) ||
-        !Number.isInteger(input.runEveryHours) || input.runEveryHours < 1 || input.runEveryHours > 720 ||
-        !bounded(input.orphanRetentionHours, 24 * 3650) ||
-        !Array.isArray(input.rules) || input.rules.length > 30) {
-      throw new ManagerStorageError('Periodicidade ou regras inválidas. A retenção automática mínima é de 24 horas.', 400);
+    const bounded = (value: unknown, max: number) =>
+      Number.isInteger(value) && Number(value) >= 24 && Number(value) <= max;
+    if (
+      !bounded(input.statusRetentionHours, 24 * 3650) ||
+      !Number.isInteger(input.runEveryHours) ||
+      input.runEveryHours < 1 ||
+      input.runEveryHours > 720 ||
+      !bounded(input.orphanRetentionHours, 24 * 3650) ||
+      !Array.isArray(input.rules) ||
+      input.rules.length > 30
+    ) {
+      throw new ManagerStorageError(
+        'Periodicidade ou regras inválidas. A retenção automática mínima é de 24 horas.',
+        400,
+      );
     }
-    const rules: Array<{ resource: string; enabled: boolean; retentionHours: number; allowReferencedMedia: boolean }> = [];
+    const rules: Array<{ resource: string; enabled: boolean; retentionHours: number; allowReferencedMedia: boolean }> =
+      [];
     const seen = new Set<string>();
     for (const candidate of input.rules) {
-      const resource = String(candidate?.resource || '').trim().toLowerCase();
-      if (!/^[a-z0-9_-]{1,100}$/.test(resource) || ['all', 'status-broadcast', 'untracked'].includes(resource) ||
-          seen.has(resource) || typeof candidate?.enabled !== 'boolean' ||
-          typeof candidate?.allowReferencedMedia !== 'boolean' || !bounded(candidate?.retentionHours, 24 * 3650)) {
+      const resource = String(candidate?.resource || '')
+        .trim()
+        .toLowerCase();
+      if (
+        !/^[a-z0-9_-]{1,100}$/.test(resource) ||
+        ['all', 'status-broadcast', 'untracked'].includes(resource) ||
+        seen.has(resource) ||
+        typeof candidate?.enabled !== 'boolean' ||
+        typeof candidate?.allowReferencedMedia !== 'boolean' ||
+        !bounded(candidate?.retentionHours, 24 * 3650)
+      ) {
         throw new ManagerStorageError('Regra por recurso inválida ou duplicada.', 400);
       }
       seen.add(resource);
       if (candidate.enabled && !candidate.allowReferencedMedia) {
         throw new ManagerStorageError('Ative autorização explícita para automatizar mídias referenciadas.', 400);
       }
-      if (candidate.enabled && candidate.allowReferencedMedia &&
-          input.confirmation !== 'ATIVAR EXCLUSAO AUTOMATICA') {
+      if (candidate.enabled && candidate.allowReferencedMedia && input.confirmation !== 'ATIVAR EXCLUSAO AUTOMATICA') {
         throw new ManagerStorageError('Confirme ATIVAR EXCLUSAO AUTOMATICA para mídias ainda referenciadas.', 400);
       }
       rules.push({
-        resource, enabled: candidate.enabled, retentionHours: candidate.retentionHours,
+        resource,
+        enabled: candidate.enabled,
+        retentionHours: candidate.retentionHours,
         allowReferencedMedia: candidate.allowReferencedMedia,
       });
     }
@@ -240,9 +262,10 @@ export class ManagerStorageService {
    */
   public startScheduler(statusPrune: (retentionSeconds: number) => Promise<void>) {
     if (this.scheduler || process.env.STORAGE_CLEANUP_SCHEDULER_ENABLED === 'false') return;
-    const tick = () => void this.runScheduledCleanup(statusPrune).catch(() => {
-      this.logger.warn('Falha isolada no agendamento de retenção. O próximo ciclo tentará novamente.');
-    });
+    const tick = () =>
+      void this.runScheduledCleanup(statusPrune).catch(() => {
+        this.logger.warn('Falha isolada no agendamento de retenção. O próximo ciclo tentará novamente.');
+      });
     this.scheduler = setInterval(tick, 5 * 60_000);
     this.scheduler.unref?.();
     const initial = setTimeout(tick, 15_000);
@@ -264,7 +287,9 @@ export class ManagerStorageService {
       intervalHours = policy.runEveryHours;
       const claim = await delegate.updateMany({
         where: {
-          id: 1, enabled: true, version: policy.version,
+          id: 1,
+          enabled: true,
+          version: policy.version,
           AND: [
             { OR: [{ nextRunAt: null }, { nextRunAt: { lte: now } }] },
             { OR: [{ leaseUntil: null }, { leaseUntil: { lte: now } }] },
@@ -281,19 +306,22 @@ export class ManagerStorageService {
         ...(policy.orphanCleanupEnabled
           ? [{ resource: 'untracked', retentionHours: policy.orphanRetentionHours, allowReferencedMedia: false }]
           : []),
-        ...policy.rules.filter((rule: any) => rule.enabled === true &&
-          rule.allowReferencedMedia === true),
+        ...policy.rules.filter((rule: any) => rule.enabled === true && rule.allowReferencedMedia === true),
       ];
       for (const rule of rules) {
         let budget = 1500;
         while (budget > 0) {
           const preview = await this.cleanupPreview({
-            scope: 'global', resource: rule.resource,
-            olderThanDays: Math.ceil(rule.retentionHours / 24), limit: Math.min(budget, 100),
+            scope: 'global',
+            resource: rule.resource,
+            olderThanDays: Math.ceil(rule.retentionHours / 24),
+            limit: Math.min(budget, 100),
           });
           if (!preview.count) break;
           const result = await this.cleanup({
-            planId: preview.planId, confirm: true, confirmation: 'LIMPAR TUDO',
+            planId: preview.planId,
+            confirm: true,
+            confirmation: 'LIMPAR TUDO',
           });
           if (result.failed || result.skipped || result.removed === 0) {
             incomplete = true;
@@ -458,8 +486,13 @@ export class ManagerStorageService {
     try {
       await (this.prismaRepository as any).storageCleanupExecution.create({
         data: {
-          id: executionId, scope: plan.scope, instanceId: plan.instanceId || null, resource: plan.resource,
-          mode: 'manual', status: 'running', requested: plan.candidates.length,
+          id: executionId,
+          scope: plan.scope,
+          instanceId: plan.instanceId || null,
+          resource: plan.resource,
+          mode: 'manual',
+          status: 'running',
+          requested: plan.candidates.length,
         },
       });
     } catch {
@@ -473,74 +506,76 @@ export class ManagerStorageService {
     const failures: string[] = [];
 
     try {
-    for (const candidate of plan.candidates) {
-      if (candidate.kind === 'orphan' || candidate.kind === 'media') {
-        try {
-          const result = await this.removeExtendedCandidate(candidate, plan);
-          if (result === 'skipped') skipped += 1;
-          else if (result === 'removed') {
-            removed += 1;
-            freedBytes += candidate.bytes;
-          } else {
-            // A still-shared object loses a reference but releases no physical bytes.
-            removed += 1;
+      for (const candidate of plan.candidates) {
+        if (candidate.kind === 'orphan' || candidate.kind === 'media') {
+          try {
+            const result = await this.removeExtendedCandidate(candidate, plan);
+            if (result === 'skipped') skipped += 1;
+            else if (result === 'removed') {
+              removed += 1;
+              freedBytes += candidate.bytes;
+            } else {
+              // A still-shared object loses a reference but releases no physical bytes.
+              removed += 1;
+            }
+          } catch {
+            failed += 1;
+            failures.push('Falha ao remover mídia ou objeto gerenciado; consulte os logs do servidor.');
           }
-        } catch {
-          failed += 1;
-          failures.push('Falha ao remover mídia ou objeto gerenciado; consulte os logs do servidor.');
+          continue;
         }
-        continue;
+        try {
+          const current = await (this.prismaRepository.message as any).findUnique({
+            where: { id: candidate.messageId },
+            select: {
+              id: true,
+              instanceId: true,
+              key: true,
+              messageTimestamp: true,
+              Media: { select: { fileName: true } },
+            },
+          });
+          if (
+            !current ||
+            current.instanceId !== candidate.instanceId ||
+            remoteJid(current.key) !== 'status@broadcast' ||
+            (plan.olderThanDays &&
+              Number(current.messageTimestamp) > Math.floor(Date.now() / 1000) - plan.olderThanDays * 86400) ||
+            (plan.scope === 'instance' && current.instanceId !== plan.instanceId)
+          ) {
+            skipped += 1;
+            continue;
+          }
+
+          const fileName = current.Media?.fileName ? String(current.Media.fileName) : '';
+          if (fileName !== (candidate.fileName || '')) {
+            skipped += 1;
+            continue;
+          }
+          if (fileName && !managedObjectKey(fileName)) {
+            failed += 1;
+            failures.push(`${candidate.messageId}: nome de arquivo não gerenciado`);
+            continue;
+          }
+          const hasSharedReferences =
+            fileName &&
+            (await (this.prismaRepository.media as any).count({
+              where: { fileName, messageId: { not: candidate.messageId } },
+            })) > 0;
+          if (fileName && !hasSharedReferences && !(await deleteStoredFile(fileName))) {
+            failed += 1;
+            failures.push(`${candidate.messageId}: MinIO não confirmou a remoção`);
+            continue;
+          }
+
+          await (this.prismaRepository.message as any).deleteMany({ where: { id: candidate.messageId } });
+          removed += 1;
+          if (!hasSharedReferences) freedBytes += candidate.bytes;
+        } catch (error) {
+          failed += 1;
+          failures.push(`${candidate.messageId}: ${error?.message || 'falha inesperada'}`);
+        }
       }
-      try {
-        const current = await (this.prismaRepository.message as any).findUnique({
-          where: { id: candidate.messageId },
-          select: {
-            id: true,
-            instanceId: true,
-            key: true,
-            messageTimestamp: true,
-            Media: { select: { fileName: true } },
-          },
-        });
-        if (
-          !current ||
-          current.instanceId !== candidate.instanceId ||
-          remoteJid(current.key) !== 'status@broadcast' ||
-          (plan.olderThanDays && Number(current.messageTimestamp) > Math.floor(Date.now() / 1000) - plan.olderThanDays * 86400) ||
-          (plan.scope === 'instance' && current.instanceId !== plan.instanceId)
-        ) {
-          skipped += 1;
-          continue;
-        }
-
-        const fileName = current.Media?.fileName ? String(current.Media.fileName) : '';
-        if (fileName !== (candidate.fileName || '')) {
-          skipped += 1;
-          continue;
-        }
-        if (fileName && !managedObjectKey(fileName)) {
-          failed += 1;
-          failures.push(`${candidate.messageId}: nome de arquivo não gerenciado`);
-          continue;
-        }
-        const hasSharedReferences = fileName && (await (this.prismaRepository.media as any).count({
-          where: { fileName, messageId: { not: candidate.messageId } },
-        })) > 0;
-        if (fileName && !hasSharedReferences && !(await deleteStoredFile(fileName))) {
-          failed += 1;
-          failures.push(`${candidate.messageId}: MinIO não confirmou a remoção`);
-          continue;
-        }
-
-        await (this.prismaRepository.message as any).deleteMany({ where: { id: candidate.messageId } });
-        removed += 1;
-        if (!hasSharedReferences) freedBytes += candidate.bytes;
-      } catch (error) {
-        failed += 1;
-        failures.push(`${candidate.messageId}: ${error?.message || 'falha inesperada'}`);
-      }
-    }
-
     } finally {
       this.running = false;
       this.plans.delete(planId);
@@ -548,8 +583,12 @@ export class ManagerStorageService {
     await (this.prismaRepository as any).storageCleanupExecution.update({
       where: { id: executionId },
       data: {
-        status: failed ? 'partial' : 'completed', removed, skipped, failed,
-        freedBytes: BigInt(Math.floor(freedBytes)), finishedAt: new Date(),
+        status: failed ? 'partial' : 'completed',
+        removed,
+        skipped,
+        failed,
+        freedBytes: BigInt(Math.floor(freedBytes)),
+        finishedAt: new Date(),
       },
     });
     return {
@@ -563,7 +602,6 @@ export class ManagerStorageService {
       failures,
     };
   }
-
 
   /**
    * Advanced deletion is ALWAYS interactive and requires explicit force confirmation.
@@ -666,11 +704,15 @@ export class ManagerStorageService {
         instanceName: names.get(item.instanceId) || (item.kind === 'orphan' ? 'Sem referência' : item.instanceId),
         timestamp: item.createdAt,
       })),
-      warning: 'Exclusão definitiva. Mensagens podem permanecer sem mídia; integrações e URLs externas podem perder acesso. Somente o prefixo gerenciado será alterado. Buckets externos e sessões não serão tocados.',
+      warning:
+        'Exclusão definitiva. Mensagens podem permanecer sem mídia; integrações e URLs externas podem perder acesso. Somente o prefixo gerenciado será alterado. Buckets externos e sessões não serão tocados.',
     };
   }
 
-  private async removeExtendedCandidate(candidate: CleanupCandidate, plan: CleanupPlan): Promise<'removed' | 'shared' | 'skipped'> {
+  private async removeExtendedCandidate(
+    candidate: CleanupCandidate,
+    plan: CleanupPlan,
+  ): Promise<'removed' | 'shared' | 'skipped'> {
     if (!candidate.objectKey?.startsWith(MANAGED_OBJECT_PREFIX) || !candidate.fileName) return 'skipped';
     if (managedObjectKey(candidate.fileName) !== candidate.objectKey) return 'skipped';
     const cutoff = Date.now() - (plan.olderThanDays || 0) * 86_400_000;
@@ -678,14 +720,26 @@ export class ManagerStorageService {
     if (candidate.kind === 'media') {
       const current = await media.findUnique({
         where: { id: candidate.mediaId },
-        select: { id: true, fileName: true, type: true, mimetype: true, createdAt: true, instanceId: true,
-          Message: { select: { key: true } } },
+        select: {
+          id: true,
+          fileName: true,
+          type: true,
+          mimetype: true,
+          createdAt: true,
+          instanceId: true,
+          Message: { select: { key: true } },
+        },
       });
-      if (!current || current.fileName !== candidate.fileName ||
-          current.instanceId !== candidate.instanceId ||
-          (plan.scope === 'instance' && current.instanceId !== plan.instanceId) ||
-          (plan.resource !== 'all' && resourceFor(current) !== plan.resource)) return 'skipped';
-      if (plan.olderThanDays && (!current.createdAt || new Date(current.createdAt).getTime() > cutoff)) return 'skipped';
+      if (
+        !current ||
+        current.fileName !== candidate.fileName ||
+        current.instanceId !== candidate.instanceId ||
+        (plan.scope === 'instance' && current.instanceId !== plan.instanceId) ||
+        (plan.resource !== 'all' && resourceFor(current) !== plan.resource)
+      )
+        return 'skipped';
+      if (plan.olderThanDays && (!current.createdAt || new Date(current.createdAt).getTime() > cutoff))
+        return 'skipped';
       // Commit the unlink before deleting the physical object. A MinIO failure
       // then leaves a reclaimable orphan instead of a dangling database reference.
       const result = await media.deleteMany({
@@ -694,7 +748,10 @@ export class ManagerStorageService {
       if (!result?.count) throw new ManagerStorageError('Mídia alterada durante a execução.', 409);
       if (await media.count({ where: { fileName: current.fileName } })) return 'shared';
       if (!(await deleteStoredFile(current.fileName))) {
-        throw new ManagerStorageError('Mídia desvinculada. O objeto órfão poderá ser recuperado na próxima limpeza.', 503);
+        throw new ManagerStorageError(
+          'Mídia desvinculada. O objeto órfão poderá ser recuperado na próxima limpeza.',
+          503,
+        );
       }
       return 'removed';
     }
@@ -705,7 +762,8 @@ export class ManagerStorageService {
     if (rechecked.truncated) return 'skipped';
     const current = rechecked.objects.find((item) => item.key === candidate.objectKey);
     if (!current) return 'skipped';
-    if (plan.olderThanDays && (!current.lastModified || new Date(current.lastModified).getTime() > cutoff)) return 'skipped';
+    if (plan.olderThanDays && (!current.lastModified || new Date(current.lastModified).getTime() > cutoff))
+      return 'skipped';
     if (!(await deleteStoredFile(candidate.fileName))) {
       throw new ManagerStorageError('O MinIO não confirmou a exclusão do objeto órfão.', 503);
     }
@@ -845,7 +903,9 @@ export class ManagerStorageService {
       ? snapshot.objects.filter((object) => scopedObjectKeys.has(object.key))
       : snapshot.objects;
     const totalBytes = scopedObjects.reduce((total, object) => total + object.size, 0);
-    const untrackedObjects = snapshot.objects.filter((object) => object.key.startsWith(MANAGED_OBJECT_PREFIX) && !mediaByKey.has(object.key));
+    const untrackedObjects = snapshot.objects.filter(
+      (object) => object.key.startsWith(MANAGED_OBJECT_PREFIX) && !mediaByKey.has(object.key),
+    );
     const result: ManagerStorageOverview = {
       enabled: minioEnabled(),
       bucket: minioEnabled() ? String(BUCKET.BUCKET_NAME || '') || null : null,
@@ -880,7 +940,8 @@ export class ManagerStorageService {
             .filter((item) => item.key !== STORAGE_STATUS_RESOURCE)
             .map((item) => ({ key: item.key, label: item.label, safe: false })),
         ],
-        policy: 'Automática: somente Status/broadcast após 24 horas. Exclusões manuais avançadas exigem prévia e confirmação LIMPAR TUDO. Sessões, outros buckets e prefixes externos são preservados.',
+        policy:
+          'Automática: somente Status/broadcast após 24 horas. Exclusões manuais avançadas exigem prévia e confirmação LIMPAR TUDO. Sessões, outros buckets e prefixes externos são preservados.',
       },
     };
 

@@ -15,8 +15,6 @@ export class ManagerStorageRouter {
     this.router.post('/storage/cleanup', (req, res) => void this.cleanup(req, res));
   }
 
-
-
   private async executions(res: Response) {
     try {
       res.set('Cache-Control', 'no-store');

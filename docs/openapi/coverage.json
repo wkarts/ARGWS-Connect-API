@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-10-11T00:53:47.758Z",
+  "generatedAt": "2026-10-11T02:48:19.615Z",
   "version": "1.3.1",
-  "sourceDigest": "1670e2ad66eecf5871164763255419e0a60a7b6bf6fa6e5abbe3016cb3dfd916",
+  "sourceDigest": "b31c8aa77d8ee90f6723867c4953cb82918386511ce28a58aa66971a22aa5f52",
   "operations": [
     {
       "method": "GET",
@@ -905,7 +905,22 @@
     },
     {
       "method": "GET",
+      "path": "/manager-api/v1/storage/executions",
+      "source": "src/api/routes/manager-storage.router.ts"
+    },
+    {
+      "method": "GET",
       "path": "/manager-api/v1/storage/overview",
+      "source": "src/api/routes/manager-storage.router.ts"
+    },
+    {
+      "method": "GET",
+      "path": "/manager-api/v1/storage/policy",
+      "source": "src/api/routes/manager-storage.router.ts"
+    },
+    {
+      "method": "PUT",
+      "path": "/manager-api/v1/storage/policy",
       "source": "src/api/routes/manager-storage.router.ts"
     },
     {
