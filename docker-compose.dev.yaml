@@ -2,9 +2,9 @@ name: ${COMPOSE_PROJECT_NAME:-argws-connect-api-dev}
 
 services:
   api:
-    environment:
     cpu_shares: 1024
     stop_grace_period: 120s
+    environment:
       SPEECH_ENGINE: ${SPEECH_ENGINE:-whisper.cpp}
       SPEECH_S3_BUCKET_NAME: ${SPEECH_S3_BUCKET_NAME:-}
       SPEECH_ENABLED: ${SPEECH_ENABLED:-${TRANSCRIPTION_ENABLED:-false}}
