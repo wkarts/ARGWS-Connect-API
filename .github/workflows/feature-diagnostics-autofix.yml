@@ -1,0 +1,52 @@
+name: Temporary diagnostics contract formatter
+on:
+  push:
+    branches: [feat/diagnostics-manual-cleanup-storage-history-20261011]
+    paths: [.github/workflows/feature-diagnostics-autofix.yml]
+permissions:
+  contents: write
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: true
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Apply canonical code style
+        run: |
+          npx prettier --write \
+            src/diagnostics/diagnostic-store.ts \
+            src/diagnostics/diagnostic-types.ts \
+            src/diagnostics/diagnostics.service.ts \
+            src/diagnostics/diagnostic-sanitizer.ts \
+            src/api/routes/diagnostics.router.ts \
+            src/api/routes/manager-storage.router.ts \
+            src/api/services/manager-storage.service.ts \
+            src/api/integrations/event/websocket/websocket.controller.ts \
+            src/api/integrations/event/rabbitmq/rabbitmq.controller.ts \
+            src/api/integrations/event/sqs/sqs.controller.ts
+      - name: Regenerate OpenAPI and route coverage
+        run: npm run docs:generate
+      - name: Commit formatter and generated contracts only to feature
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add src/diagnostics src/api/routes/diagnostics.router.ts src/api/routes/manager-storage.router.ts \
+            src/api/services/manager-storage.service.ts \
+            src/api/integrations/event/websocket/websocket.controller.ts \
+            src/api/integrations/event/rabbitmq/rabbitmq.controller.ts \
+            src/api/integrations/event/sqs/sqs.controller.ts \
+            docs/openapi docs/asyncapi
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          HUSKY=0 git commit -m 'style(diagnostics): format code and regenerate OpenAPI contracts'
+          git push origin HEAD:feat/diagnostics-manual-cleanup-storage-history-20261011
