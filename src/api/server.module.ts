@@ -53,6 +53,7 @@ import { PrismaRepository } from './repository/repository.service';
 import { CacheService } from './services/cache.service';
 import { LocalTemplateService } from './services/local-template.service';
 import { ManagerEmbeddingService } from './services/manager-embedding.service';
+import { ManagerOptionalServicesService } from './services/manager-optional-services.service';
 import { ManagerStorageService } from './services/manager-storage.service';
 import { WAMonitoringService } from './services/monitor.service';
 import { ProxyService } from './services/proxy.service';
@@ -165,6 +166,7 @@ export const metaCloudWebhookSerializer = new MetaCloudWebhookSerializer(
 );
 
 export const eventManager = new EventManager(prismaRepository, waMonitor);
+export const managerOptionalServicesService = new ManagerOptionalServicesService(prismaRepository, eventManager, transcriptionService);
 export const metaCloudWebhookDispatcher = new MetaCloudWebhookDispatcher(
   prismaRepository,
   metaCloudIdentityResolver,
