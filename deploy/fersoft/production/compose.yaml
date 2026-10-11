@@ -105,6 +105,8 @@ services:
   api-fersoft-connect-production:
     image: ${ARGWS_CONNECT_API_IMAGE:-ghcr.io/wkarts/argws-connect-api:latest}
     pull_policy: always
+    cpu_shares: 1024
+    stop_grace_period: 120s
     container_name: api-fersoft-connect-production
     restart: unless-stopped
     env_file:
@@ -189,6 +191,7 @@ services:
     volumes:
     - ${ARGWS_CONNECT_INSTANCES_DATA_PATH:-./volumes/instances}:/argws-connect/instances
     - ${SPEECH_MODELS_HOST_PATH:-./models}:/models
+    - ${ARGWS_CONNECT_SERVICE_CONTROL_DATA_PATH:-./volumes/service-control}:/run/connect-service-control:ro
     networks:
     - fersoft-connect-production-net
     healthcheck:
@@ -499,6 +502,8 @@ services:
     - extended
     image: ${ARGWS_CONNECT_ZOOKEEPER_IMAGE:-ghcr.io/wkarts/argws-connect-zookeeper:7.5.0}
     pull_policy: always
+    cpu_shares: 256
+    stop_grace_period: 90s
     container_name: zookeeper-fersoft-connect-production
     restart: unless-stopped
     environment:
@@ -513,6 +518,16 @@ services:
       fersoft-connect-production-net:
         aliases:
         - zookeeper-fersoft-connect-production
+    healthcheck:
+      test:
+      - CMD
+      - bash
+      - -ec
+      - exec 3<>/dev/tcp/127.0.0.1/2181
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
     logging:
       driver: json-file
       options:
@@ -524,11 +539,13 @@ services:
     - extended
     image: ${ARGWS_CONNECT_KAFKA_IMAGE:-ghcr.io/wkarts/argws-connect-kafka:7.5.0}
     pull_policy: always
+    cpu_shares: 256
+    stop_grace_period: 90s
     container_name: kafka-fersoft-connect-production
     restart: unless-stopped
     depends_on:
       zookeeper-fersoft-connect-production:
-        condition: service_started
+        condition: service_healthy
       volume-init-fersoft-connect-production:
         condition: service_healthy
     environment:
@@ -548,6 +565,16 @@ services:
       fersoft-connect-production-net:
         aliases:
         - kafka-fersoft-connect-production
+    healthcheck:
+      test:
+      - CMD
+      - bash
+      - -ec
+      - exec 3<>/dev/tcp/127.0.0.1/9092
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
     logging:
       driver: json-file
       options:
