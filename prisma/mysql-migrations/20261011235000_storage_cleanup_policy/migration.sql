@@ -14,3 +14,22 @@ CREATE TABLE `StorageCleanupPolicy` (
   `updatedAt` TIMESTAMP NOT NULL,
   PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+CREATE TABLE `StorageCleanupExecution` (
+  `id` VARCHAR(64) NOT NULL,
+  `scope` VARCHAR(16) NOT NULL,
+  `instanceId` VARCHAR(191) NULL,
+  `resource` VARCHAR(100) NOT NULL,
+  `mode` VARCHAR(20) NOT NULL,
+  `status` VARCHAR(20) NOT NULL,
+  `requested` INTEGER NOT NULL DEFAULT 0,
+  `removed` INTEGER NOT NULL DEFAULT 0,
+  `skipped` INTEGER NOT NULL DEFAULT 0,
+  `failed` INTEGER NOT NULL DEFAULT 0,
+  `freedBytes` BIGINT NOT NULL DEFAULT 0,
+  `createdAt` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `finishedAt` TIMESTAMP NULL,
+  PRIMARY KEY (`id`),
+  INDEX `StorageCleanupExecution_createdAt_idx` (`createdAt`),
+  INDEX `StorageCleanupExecution_resource_createdAt_idx` (`resource`, `createdAt`)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

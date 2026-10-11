@@ -148,6 +148,17 @@ export class ManagerStorageService {
 
 
   /** Persisted, optimistic-lock policy. Automatic deletion defaults ONLY to expired status. */
+
+  public async cleanupHistory(limit = 30) {
+    const rows = await (this.prismaRepository as any).storageCleanupExecution.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: Math.min(100, Math.max(1, positiveInteger(limit, 30, 100))),
+    });
+    return rows.map((item: any) => ({
+      ...item, freedBytes: Number(item.freedBytes || 0),
+    }));
+  }
+
   public async cleanupPolicy() {
     const delegate = (this.prismaRepository as any).storageCleanupPolicy;
     const row = await delegate.upsert({
@@ -440,6 +451,18 @@ export class ManagerStorageService {
     }
     if (this.running) throw new ManagerStorageError('Já existe uma limpeza em andamento. Aguarde sua conclusão.', 409);
     this.running = true;
+    const executionId = randomBytes(20).toString('hex');
+    try {
+      await (this.prismaRepository as any).storageCleanupExecution.create({
+        data: {
+          id: executionId, scope: plan.scope, instanceId: plan.instanceId || null, resource: plan.resource,
+          mode: 'manual', status: 'running', requested: plan.candidates.length,
+        },
+      });
+    } catch {
+      this.running = false;
+      throw new ManagerStorageError('Não foi possível criar a auditoria da limpeza.', 503);
+    }
     let removed = 0;
     let failed = 0;
     let skipped = 0;
@@ -510,7 +533,15 @@ export class ManagerStorageService {
       this.running = false;
       this.plans.delete(planId);
     }
+    await (this.prismaRepository as any).storageCleanupExecution.update({
+      where: { id: executionId },
+      data: {
+        status: failed ? 'partial' : 'completed', removed, skipped, failed,
+        freedBytes: BigInt(Math.floor(freedBytes)), finishedAt: new Date(),
+      },
+    });
     return {
+      executionId,
       status: failed ? 'partial' : 'completed',
       requested: plan.candidates.length,
       removed,
