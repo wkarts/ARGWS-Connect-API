@@ -19,6 +19,7 @@ const CATALOG: Record<DiagnosticCode, [DiagnosticCategory, string]> = {
   'diagnostics.settings': ['system', 'Configuração do diagnóstico atualizada.'],
   'diagnostics.cleanup': ['system', 'Limpeza manual do diagnóstico concluída.'],
   'storage.cleanup': ['system', 'Limpeza de mídias auditada.'],
+  'transport.dispatch': ['runtime', 'Resumo de eventos enviados aos transportes.'],
 };
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 const ERROR_NAMES = new Set([
@@ -623,11 +624,13 @@ export function sanitizeDiagnostic(input: unknown, now = Date.now()): Diagnostic
       case 'http.request': {
         const status = numeric(read(input, 'status'), 599);
         const aborted = read(input, 'aborted') === true;
-        level = status >= 500 ? 'error' : status >= 400 || aborted ? 'warn' : 'info';
+        const durationMs = numeric(read(input, 'durationMs'), 86_400_000);
+        level = status >= 500 ? 'error' : status >= 400 || aborted ||
+          (durationMs !== undefined && durationMs >= 5000) ? 'warn' : 'info';
         details = compact({
           method: token(read(input, 'method'), new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'])),
           status,
-          durationMs: numeric(read(input, 'durationMs'), 86_400_000),
+          durationMs,
           route: route(read(input, 'route')),
           aborted,
         });
@@ -736,6 +739,13 @@ export function sanitizeDiagnostic(input: unknown, now = Date.now()): Diagnostic
               : undefined,
         });
         break;
+      case 'transport.dispatch':
+        details = compact({
+          transport: token(read(input, 'transport'), new Set(['websocket', 'rabbitmq'])),
+          count: numeric(read(input, 'count'), 100000000),
+          windowSeconds: numeric(read(input, 'windowSeconds'), 600),
+        });
+        break;
       case 'runtime.sample':
         details = {};
         for (const field of [
@@ -751,6 +761,8 @@ export function sanitizeDiagnostic(input: unknown, now = Date.now()): Diagnostic
           const value = numeric(read(input, field));
           if (value !== undefined) details[field] = value;
         }
+        if (typeof details.eventLoopDelayMs === 'number' && details.eventLoopDelayMs >= 1000)
+          level = 'warn';
         break;
       case 'connection.state':
         details = compact({

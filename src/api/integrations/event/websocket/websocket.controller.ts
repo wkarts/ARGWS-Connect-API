@@ -2,6 +2,7 @@ import { PrismaRepository } from '@api/repository/repository.service';
 import { WAMonitoringService } from '@api/services/monitor.service';
 import { Auth, configService, Cors, Log, Websocket } from '@config/env.config';
 import { Logger } from '@config/logger.config';
+import { diagnostics } from '../../../../diagnostics/diagnostics.service';
 import { Server } from 'http';
 import type { Socket } from 'socket.io';
 import { Server as SocketIO } from 'socket.io';
@@ -12,6 +13,18 @@ export class WebsocketController extends EventController implements EventControl
   private io: SocketIO;
   private corsConfig: Array<any>;
   private readonly logger = new Logger('WebsocketController');
+  private dispatchedEvents = 0;
+  private nextDispatchSummaryAt = Date.now() + 60000;
+  private summarizeDispatch(): void {
+    this.dispatchedEvents++;
+    const now = Date.now();
+    if (now >= this.nextDispatchSummaryAt) {
+      diagnostics.record({ code: 'transport.dispatch', transport: 'websocket',
+        count: this.dispatchedEvents, windowSeconds: 60 });
+      this.dispatchedEvents = 0;
+      this.nextDispatchSummaryAt = now + 60000;
+    }
+  }
 
   private socketApiKey(socket: Socket): string {
     return String(
@@ -371,9 +384,7 @@ export class WebsocketController extends EventController implements EventControl
     if (configService.get<Websocket>('WEBSOCKET')?.GLOBAL_EVENTS) {
       this.socket.emit(event, message);
 
-      if (logEnabled) {
-        this.logger.log({ local: `${origin}.sendData-WebsocketGlobal`, ...message });
-      }
+      if (logEnabled) this.summarizeDispatch();
     }
 
     try {
@@ -386,14 +397,10 @@ export class WebsocketController extends EventController implements EventControl
       if (Array.isArray(instance?.events) && instance?.events.includes(configEv)) {
         this.socket.of(`/${instanceName}`).emit(event, message);
 
-        if (logEnabled) {
-          this.logger.log({ local: `${origin}.sendData-Websocket`, ...message });
-        }
+        if (logEnabled) this.summarizeDispatch();
       }
     } catch (err) {
-      if (logEnabled) {
-        this.logger.log(err);
-      }
+      if (logEnabled) this.logger.warn(err);
     }
   }
 }
