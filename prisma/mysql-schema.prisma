@@ -72,8 +72,8 @@ model StorageCleanupExecution {
   skipped     Int       @default(0)
   failed      Int       @default(0)
   freedBytes  BigInt    @default(0)
-  createdAt   DateTime  @default(now()) @db.Timestamp
-  finishedAt  DateTime? @db.Timestamp
+  createdAt   DateTime  @default(now()) @db.Timestamp(3)
+  finishedAt  DateTime? @db.Timestamp(3)
 
   @@index([createdAt])
   @@index([resource, createdAt])
@@ -88,11 +88,11 @@ model StorageCleanupPolicy {
   orphanRetentionHours  Int       @default(24)
   rules                 Json?
   version               Int       @default(1)
-  lastRunAt             DateTime? @db.Timestamp
-  nextRunAt             DateTime? @db.Timestamp
-  leaseUntil            DateTime? @db.Timestamp
-  createdAt             DateTime  @default(now()) @db.Timestamp
-  updatedAt             DateTime  @updatedAt @db.Timestamp
+  lastRunAt             DateTime? @db.Timestamp(3)
+  nextRunAt             DateTime? @db.Timestamp(3)
+  leaseUntil            DateTime? @db.Timestamp(3)
+  createdAt             DateTime  @default(now()) @db.Timestamp(3)
+  updatedAt             DateTime  @updatedAt @db.Timestamp(3)
 }
 
 model ManagerEmbeddingSetting {

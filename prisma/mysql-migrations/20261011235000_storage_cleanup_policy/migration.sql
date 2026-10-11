@@ -7,11 +7,11 @@ CREATE TABLE `StorageCleanupPolicy` (
   `orphanRetentionHours` INTEGER NOT NULL DEFAULT 24,
   `rules` JSON NULL,
   `version` INTEGER NOT NULL DEFAULT 1,
-  `lastRunAt` TIMESTAMP NULL,
-  `nextRunAt` TIMESTAMP NULL,
-  `leaseUntil` TIMESTAMP NULL,
-  `createdAt` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updatedAt` TIMESTAMP NOT NULL,
+  `lastRunAt` TIMESTAMP(3) NULL,
+  `nextRunAt` TIMESTAMP(3) NULL,
+  `leaseUntil` TIMESTAMP(3) NULL,
+  `createdAt` TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `updatedAt` TIMESTAMP(3) NOT NULL,
   PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
@@ -27,8 +27,8 @@ CREATE TABLE `StorageCleanupExecution` (
   `skipped` INTEGER NOT NULL DEFAULT 0,
   `failed` INTEGER NOT NULL DEFAULT 0,
   `freedBytes` BIGINT NOT NULL DEFAULT 0,
-  `createdAt` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `finishedAt` TIMESTAMP NULL,
+  `createdAt` TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  `finishedAt` TIMESTAMP(3) NULL,
   PRIMARY KEY (`id`),
   INDEX `StorageCleanupExecution_createdAt_idx` (`createdAt`),
   INDEX `StorageCleanupExecution_resource_createdAt_idx` (`resource`, `createdAt`)
