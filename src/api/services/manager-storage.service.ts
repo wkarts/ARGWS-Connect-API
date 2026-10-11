@@ -148,15 +148,33 @@ export class ManagerStorageService {
 
   /** Persisted, optimistic-lock policy. Automatic deletion defaults ONLY to expired status. */
 
-  public async cleanupHistory(limit = 30) {
-    const rows = await (this.prismaRepository as any).storageCleanupExecution.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: Math.min(100, Math.max(1, positiveInteger(limit, 30, 100))),
-    });
-    return rows.map((item: any) => ({
-      ...item,
-      freedBytes: Number(item.freedBytes || 0),
-    }));
+  /** Bounded server-side pagination for the latest rolling 24-hour window. */
+  public async cleanupHistory(input: { page?: number; limit?: number; until?: string } = {}) {
+    const page = input.page ?? 1;
+    const limit = input.limit ?? 100;
+    if (!Number.isInteger(page) || page < 1 || page > 100000 ||
+        !Number.isInteger(limit) || ![25, 50, 100, 200].includes(limit))
+      throw new ManagerStorageError('Paginação de execuções inválida.', 400);
+    const now = Date.now();
+    const until = input.until === undefined ? new Date(now) : new Date(input.until);
+    if (Number.isNaN(until.getTime()) || (input.until !== undefined &&
+      (typeof input.until !== 'string' ||
+       !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(input.until) ||
+       until.getTime() > now + 60000 || now - until.getTime() > 24 * 3600 * 1000)))
+      throw new ManagerStorageError('Janela de 24 horas inválida.', 400);
+    const since = new Date(until.getTime() - 24 * 3600 * 1000);
+    const where = { createdAt: { gte: since, lte: until } };
+    const delegate = (this.prismaRepository as any).storageCleanupExecution;
+    const [total, rows] = await Promise.all([
+      delegate.count({ where }),
+      delegate.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: (page - 1) * limit, take: limit }),
+    ]);
+    return {
+      items: rows.map((item: any) => ({ ...item, freedBytes: Number(item.freedBytes || 0) })),
+      total, page, pageSize: limit, totalPages: Math.ceil(total / limit),
+      from: since.toISOString(), until: until.toISOString(),
+    };
   }
 
   public async cleanupPolicy() {

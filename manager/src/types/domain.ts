@@ -141,6 +141,15 @@ export type StorageCleanupPolicy = {
   nextRunAt: string | null
   updatedAt: string | null
 }
+export type StorageCleanupExecutionPage = {
+  items: StorageCleanupExecution[]
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
+  from: string
+  until: string
+}
 export type StorageCleanupExecution = {
   id: string
   scope: string

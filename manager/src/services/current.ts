@@ -877,7 +877,9 @@ export const current = {
   },
   async storagePolicy() { return api<any>('/manager-api/v1/storage/policy') },
   async saveStoragePolicy(data: any) { return api<any>('/manager-api/v1/storage/policy', { method: 'PUT', data }) },
-  async storageExecutions() { return api<any[]>('/manager-api/v1/storage/executions') },
+  async storageExecutions(input: { page?: number; limit?: number; until?: string } = {}) {
+    return api<any>('/manager-api/v1/storage/executions', { params: input })
+  },
   async storageOverview(instanceId?: string): Promise<ManagerStorageOverview> {
     return api<ManagerStorageOverview>('/manager-api/v1/storage/overview', { params: instanceId ? { instanceId } : undefined })
   },
