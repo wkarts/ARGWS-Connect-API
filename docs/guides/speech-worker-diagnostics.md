@@ -191,3 +191,40 @@ Interrompa novas admissões e pare o pool do canário com shutdown supervisionad
 Para voltar ao código anterior ao protocolo v2, mantenha fala desativada, restaure em conjunto as imagens anteriores da API/Manager/worker e preserve as tabelas e colunas aditivas. Não deixe consumidores antigos lerem as filas v2 nem reintroduza múltiplos workers inadvertidamente. Jobs v2 não têm downgrade automático para a fila antiga; seu histórico deve ser reconciliado antes de reativar o fluxo anterior. Esse rollback de protocolo não é uma reversão automática de todos os trabalhos.
 
 Não remova a migration com `DROP` nem restaure indiscriminadamente um backup sobre dados novos. O rollback de configuração/código e a recuperação de dados são decisões distintas. Verifique saúde da API e envio/recebimento de mensagens antes de reabrir o tráfego. O bloqueio de release permanece até as evidências de homologação estarem aprovadas.
+
+
+### Espera da autoridade de controle (CONTROL_UNROUTABLE)
+
+A API é a autoridade durável de controle de voz: declara e vincula a fila
+`<SPEECH_POOL_ID>.speech.control.v2` ao exchange de eventos, com a routing key
+`speech.control.v2`. A transcrição opcional pode subir antes da API durante uma
+recriação da stack. Nesse intervalo, `CONTROL_UNROUTABLE` no handshake de
+saúde **não** significa que o broker caiu.
+
+A partir desta correção, o coordenador conserva a mesma conexão AMQP e aguarda
+o vínculo de controle com tentativas leves (padrão 2500 ms; ajuste opcional
+`SPEECH_CONTROL_PROBE_INTERVAL_MS`, de 250 a 30000 ms). Nenhum áudio é
+inferido ou retirado da fila antes da autoridade ficar pronta. O aviso de
+espera é limitado a uma ocorrência inicial e lembretes a cada cerca de
+30 segundos; ao receber o primeiro ACK, o serviço retoma normalmente.
+
+`CONTROL_TIMEOUT` no handshake recebe a mesma espera protegida, enquanto
+erros de autenticação e fechamento efetivo do canal continuam produzindo
+reconexão e proteção dos jobs. O serviço de transcrição permanece opcional:
+a indisponibilidade dele nunca deve impedir o funcionamento de WhatsApp,
+REST, Meta-compatible ou outras interfaces da API.
+
+Quando persistir após a API estar operacional, verificar no **mesmo vhost**:
+o exchange do `RABBITMQ_EXCHANGE_NAME`, o vínculo da fila de controle pela
+routing key exata, o consumidor ativo do lado da API, e a igualdade
+`SPEECH_POOL_ID` entre API e serviço. Evitar apagar filas, volumes ou alterar
+nomes de nodes do RabbitMQ como primeira tentativa.
+
+### Consumo de recursos e serviços opcionais
+
+`kafka`, `zookeeper`, `traccar`, `nats` e outros perfis opcionais
+permanecem disponíveis. No entanto, um perfil `extended` pode iniciar
+Java/Kafka/ZooKeeper mesmo que `KAFKA_ENABLED=false`. Conferir
+`docker compose config --profiles` e perfis explicitamente ativados
+antes de atribuir lentidão à transcrição. Desabilitar somente recursos
+não usados, sem excluir volumes.

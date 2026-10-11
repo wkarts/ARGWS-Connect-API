@@ -58,6 +58,7 @@ function loadConfig() {
     cancelRoutingKey: mode === 'dictation' ? 'speech.cancel.dictation' : 'speech.cancel.transcription',
     controlRoutingKey: 'speech.control.v2',
     controlTimeoutMs: integer('SPEECH_CONTROL_TIMEOUT_MS', 10000, 1000, 30000),
+    controlProbeIntervalMs: integer('SPEECH_CONTROL_PROBE_INTERVAL_MS', 2500, 250, 30000),
     executionLeaseSeconds: integer('SPEECH_LEASE_SECONDS', 30, 10, 120),
     modelIdleTtlSeconds: durationSeconds('SPEECH_MODEL_IDLE_TTL_SECONDS', 300, 3600),
     inferenceThreads: integer('SPEECH_INFERENCE_THREADS', 1, 1, 8),

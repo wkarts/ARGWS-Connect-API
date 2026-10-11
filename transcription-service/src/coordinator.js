@@ -340,6 +340,40 @@ class SpeechCoordinator {
     this.idleTimer.unref?.();
   }
 
+  /**
+   * The HTTP/API replica declares and binds speech.control.v2 after its own
+   * database migration/startup. A worker may be scheduled earlier by Compose.
+   * An AMQP basic.return means "no active authority binding", not a broken
+   * RabbitMQ socket. Keep one connection, don't prefetch jobs, and retry only
+   * the lightweight control handshake until the API is ready.
+   */
+  async awaitControlAuthority(connection) {
+    const interval = Math.max(250, Math.min(30000, Number(this.config.controlProbeIntervalMs) || 2500));
+    const reminderEvery = Math.max(1, Math.ceil(30000 / interval));
+    let unavailableAttempts = 0;
+    while (!this.stopping && this.connection === connection) {
+      try {
+        const result = await this.reportHealth();
+        if (this.stopping || this.connection !== connection) break;
+        if (result?.ok === false) throw errorWith('Controle de voz recusou o handshake.', 'CONTROL_REJECTED', true);
+        if (unavailableAttempts) {
+          console.log('Autoridade durável de voz pronta; consumidor iniciando sem reconexão AMQP.');
+        }
+        return;
+      } catch (error) {
+        // Other failures (auth, channel close, malformed response, SQL error)
+        // still follow the existing fail-closed and reconnect path.
+        if (!['CONTROL_UNROUTABLE', 'CONTROL_TIMEOUT'].includes(error?.code)) throw error;
+        unavailableAttempts++;
+        if (unavailableAttempts === 1 || unavailableAttempts % reminderEvery === 0) {
+          console.warn('Aguardando rota de controle de voz da API:', error.code);
+        }
+        await delay(interval);
+      }
+    }
+    throw errorWith('Canal de voz encerrado antes da autoridade ficar pronta.', 'CONTROL_UNAVAILABLE', true);
+  }
+
   async connect() {
     if (this.stopping) return;
     await this.lossBarrier;
@@ -365,13 +399,15 @@ class SpeechCoordinator {
       } });
     }
     await this.control.connect(connection);
+    await this.awaitControlAuthority(connection);
+    // Do not start periodic health probes or job consumers before the first
+    // acknowledged control exchange. This avoids noisy unroutable publishes.
     clearInterval(this.healthTimer);
     this.healthTimer = setInterval(() => {
       void this.reportHealth().catch(() => {});
       void this.expireSourceCache();
     }, 10000);
     this.healthTimer.unref?.();
-    await this.reportHealth();
     const controlChannel = await connection.createChannel();
     this.controlChannel = controlChannel;
     controlChannel.on('error', () => {});
