@@ -13068,6 +13068,53 @@
         }
       }
     },
+    "/manager-api/v1/storage/executions": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Executions",
+        "operationId": "get_manager_api_v1_storage_executions",
+        "description": "Endpoint descoberto do código em `src/api/routes/manager-storage.router.ts`.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operação concluída com sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Operação concluída com sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-source-file": "src/api/routes/manager-storage.router.ts"
+      }
+    },
     "/manager-api/v1/storage/overview": {
       "get": {
         "tags": [
@@ -13129,6 +13176,109 @@
           }
         },
         "x-source-file": "src/api/routes/manager-storage.router.ts"
+      }
+    },
+    "/manager-api/v1/storage/policy": {
+      "get": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Policy",
+        "operationId": "get_manager_api_v1_storage_policy",
+        "description": "Endpoint descoberto do código em `src/api/routes/manager-storage.router.ts`.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operação concluída com sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Operação concluída com sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-source-file": "src/api/routes/manager-storage.router.ts"
+      },
+      "put": {
+        "tags": [
+          "Manager"
+        ],
+        "summary": "Policy",
+        "operationId": "put_manager_api_v1_storage_policy",
+        "description": "Endpoint descoberto do código em `src/api/routes/manager-storage.router.ts`.",
+        "security": [
+          {
+            "apiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operação concluída com sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Operação concluída com sucesso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "x-source-file": "src/api/routes/manager-storage.router.ts",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
       }
     },
     "/manager-api/v1/traccar/overview": {
