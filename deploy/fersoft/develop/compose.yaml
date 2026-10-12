@@ -845,12 +845,13 @@ services:
       \ -c 'SELECT 1' 2>/dev/null | grep -qx 1; then\n      ready=true\n      break\n    fi\n    sleep 2\n  done\n  if [ \"\
       $$ready\" != true ]; then\n    echo 'PostgreSQL principal indisponivel; Traccar nao iniciado.' >&2\n    exit 31\n  fi\n\
       \  psql --no-password -X -q -v ON_ERROR_STOP=1 -v role_password=\"$$TRACCAR_DATABASE_PASSWORD\" -h \"$$PRIMARY_POSTGRES_HOST\"\
-      \ -U \"$$POSTGRES_USERNAME\" -d postgres <<'SQL'\nSELECT format('CREATE ROLE traccar LOGIN PASSWORD %L', :'role_password')\n\
-      WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'traccar') \\gexec\nSELECT 'CREATE DATABASE traccar OWNER traccar'\n\
-      WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'traccar') \\gexec\nALTER ROLE traccar NOSUPERUSER NOCREATEDB\
-      \ NOCREATEROLE NOREPLICATION NOBYPASSRLS;\nSQL\n  unset PGPASSWORD\n  PGPASSWORD=\"$$TRACCAR_DATABASE_PASSWORD\" psql\
-      \ --no-password -X -qAt -h \"$$PRIMARY_POSTGRES_HOST\" -U traccar -d traccar -c 'SELECT 1' | grep -qx 1\nelif [ \"$$mode\"\
-      \ = dedicated ]; then\n  ready=false\n  for attempt in $$(seq 1 90); do\n    if PGPASSWORD=\"$$TRACCAR_DATABASE_PASSWORD\"\
+      \ -U \"$$POSTGRES_USERNAME\" -d postgres <<'SQL'\nSELECT format('CREATE ROLE traccar LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE\
+      \ NOREPLICATION NOBYPASSRLS PASSWORD %L', :'role_password')\nWHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname\
+      \ = 'traccar') \\gexec\nSELECT 'CREATE DATABASE traccar OWNER traccar'\nWHERE NOT EXISTS (SELECT 1 FROM pg_database\
+      \ WHERE datname = 'traccar') \\gexec\n-- An existing Traccar role belongs to its owner: do not change its\n-- password\
+      \ or privileges automatically. Verify connectivity below.\nSQL\n  unset PGPASSWORD\n  PGPASSWORD=\"$$TRACCAR_DATABASE_PASSWORD\"\
+      \ psql --no-password -X -qAt -h \"$$PRIMARY_POSTGRES_HOST\" -U traccar -d traccar -c 'SELECT 1' | grep -qx 1\nelif [\
+      \ \"$$mode\" = dedicated ]; then\n  ready=false\n  for attempt in $$(seq 1 90); do\n    if PGPASSWORD=\"$$TRACCAR_DATABASE_PASSWORD\"\
       \ psql --no-password -X -qAt -h \"$$LEGACY_POSTGRES_HOST\" -U traccar -d traccar -c 'SELECT 1' 2>/dev/null | grep -qx\
       \ 1; then\n      ready=true\n      break\n    fi\n    sleep 2\n  done\n  if [ \"$$ready\" != true ]; then\n    echo\
       \ 'Banco Traccar legado indisponivel; volume e dados preservados.' >&2\n    exit 32\n  fi\nelse\n  echo 'TRACCAR_DATABASE_MODE\
