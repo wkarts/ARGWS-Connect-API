@@ -42,10 +42,14 @@ class ControllerDeployment(unittest.TestCase):
                     service_name == 'mysql' or service_name.startswith('mysql-')
                     for service_name in services
                 ))
-                self.assertTrue(any(
-                    service_name == 'postgres' or service_name.startswith('postgres-')
-                    for service_name in services
-                ))
+                # docker-compose.dev.yaml is a development overlay: its
+                # PostgreSQL database belongs to the underlying stack.
+                # It must NOT be synthesized as an extra database here.
+                if path != 'docker-compose.dev.yaml':
+                    self.assertTrue(any(
+                        service_name == 'postgres' or service_name.startswith('postgres-')
+                        for service_name in services
+                    ))
 
     def test_mysql_postgres_cannot_be_managed_by_sidecar(self):
         source = (ROOT / 'operations-agent/service-control-host.cjs').read_text(encoding='utf-8')
