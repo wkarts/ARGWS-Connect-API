@@ -261,6 +261,20 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
         self.assertNotIn('/scripts/', raw)
         self.assertNotIn('../', raw)
 
+    def test_all_core_database_examples_stay_on_without_exposing_optional_engines(self):
+        source = load('sync_core_database_env', ROOT / 'scripts/sync-core-database-env.py')
+        for relative, expected in source.generate().items():
+            with self.subTest(path=relative):
+                self.assertEqual((ROOT / relative).read_text(encoding='utf-8'), expected)
+                env = env_values(ROOT / relative)
+                profiles = env['COMPOSE_PROFILES'].split(',')
+                self.assertIn('mysql', profiles)
+                self.assertEqual(env['MYSQL_SERVICE_ENABLED'], 'true')
+                for key in ('KAFKA_ENABLED', 'NATS_ENABLED', 'TRACCAR_ENABLED', 'PUSHER_ENABLED', 'SQS_ENABLED'):
+                    if key in env:
+                        self.assertEqual(env[key], 'false', (relative, key))
+                self.assertNotIn('transcription', profiles)
+
     def test_fersoft_generator_is_synchronized(self):
         sync = load('sync_fersoft', ROOT / 'scripts/sync-fersoft-deployments.py')
         for relative, content in sync.generate().items():
