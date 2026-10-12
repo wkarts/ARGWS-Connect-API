@@ -84,7 +84,7 @@ test('runtime controller is a Compose profile and deployer generates only compos
   const result = build({ flavor: 'develop', modules: 'operations,control', sets: [], output: '/tmp/connect-service-control' });
   const env = parseEnv(result.env);
   assert.equal(env.get('COMPOSE_PROFILES'), 'operations,control');
-  assert.equal(env.get('MYSQL_SERVICE_ENABLED'), 'true');
+  assert.equal(env.get('MYSQL_SERVICE_ENABLED'), 'false');
   assert.ok(env.get('SERVICE_CONTROL_TOKEN').length >= 32);
   assert.match(result.compose, /service-control-argws-connect-develop:/);
   assert.doesNotMatch(result.compose, /install-service-control-host\.sh|systemctl/);
