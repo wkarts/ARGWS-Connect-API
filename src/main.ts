@@ -3,7 +3,6 @@ import { PrismaRepository } from '@api/repository/repository.service';
 import { HttpStatus, router } from '@api/routes/index.router';
 import {
   eventManager,
-  managerOptionalServicesService,
   managerStorageService,
   statusBroadcastRetentionService,
   transcriptionService,
@@ -47,9 +46,6 @@ async function bootstrap() {
 
   const prismaRepository = new PrismaRepository(configService);
   await prismaRepository.onModuleInit();
-  // An explicit database policy overrides deployment defaults without requiring
-  // an .env edit; legacy installations remain unchanged until an admin acts.
-  await managerOptionalServicesService.restore();
   // Audio queue initialization must not delay HTTP and WhatsApp startup when
   // the speech broker is slow or unavailable. Audio requests check readiness.
   void transcriptionService.init().catch((error) => {
@@ -237,13 +233,6 @@ async function bootstrap() {
   process.once('SIGINT', () => {
     void gracefulShutdown('SIGINT');
   });
-
-  // Reconcile only explicit administrator choices after boot. Start/stop is
-  // delegated to the allowlisted host agent and never blocks HTTP readiness.
-  const reconcileTimer = setTimeout(() => {
-    if (!stopping) void managerOptionalServicesService.reconcile().catch(() => undefined);
-  }, 45_000);
-  reconcileTimer.unref?.();
 
   // Durable policy and leader lease replace the unconditional fixed-timer pruning.
   managerStorageService.startScheduler((retentionSeconds) => statusBroadcastRetentionService.prune(retentionSeconds));
