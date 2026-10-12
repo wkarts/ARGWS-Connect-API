@@ -1044,22 +1044,19 @@ mod tests {
     }
 
     #[test]
-    fn bundled_controller_needs_only_compose_env_and_the_initial_stack_path() {
-        let options = Options {
-            flavor: Some("develop".to_string()),
-            modules: Some("operations,control".to_string()),
-            sets: vec!["SERVICE_CONTROL_STACK_HOST_PATH=/srv/connect-stack".to_string()],
-            ..Options::default()
-        };
-        let result = build(&options).unwrap();
+    fn default_installations_have_traccar_and_native_transcription_without_controller() {
+        let result = build(&Options { flavor: Some("canary".to_string()), ..Options::default() }).unwrap();
         let values = parse_env(&result.env);
-        assert_eq!(values.get("COMPOSE_PROFILES"), "operations,control");
+        assert_eq!(values.get("COMPOSE_PROFILES"), "operations,traccar,transcription");
         assert_eq!(values.get("MYSQL_SERVICE_ENABLED"), "");
-        assert_eq!(values.get("SERVICE_CONTROL_STACK_HOST_PATH"), "/srv/connect-stack");
-        assert!(values.get("SERVICE_CONTROL_TOKEN").len() >= 32);
-        assert!(result.compose.contains("service-control-argws-connect-develop:"));
-        assert!(!result.compose.contains("systemctl"));
-        assert!(result.compose.contains("/var/run/docker.sock:/var/run/docker.sock"));
+        assert_eq!(values.get("TRACCAR_ENABLED"), "true");
+        assert_eq!(values.get("SPEECH_ENABLED"), "true");
+        assert_eq!(values.get("SQS_ENABLED"), "");
+        assert_eq!(values.get("PUSHER_ENABLED"), "");
+        assert!(!result.compose.contains("service-control-"));
+        assert!(!result.compose.contains("/var/run/docker.sock"));
+        assert_eq!(values.get("COMPOSE_PROJECT_NAME"), "argws-connect-canary");
+        assert_eq!(values.get("ARGWS_CONNECT_API_HOST_PORT"), "38084");
     }
 
     #[test]
@@ -1067,23 +1064,24 @@ mod tests {
         let result = build(&Options { flavor: Some("production".to_string()), ..Options::default() }).unwrap();
         let values = parse_env(&result.env);
         for key in ["PUSHER_ENABLED", "SQS_ENABLED", "NATS_ENABLED", "KAFKA_ENABLED",
-                    "TRACCAR_ENABLED", "MYSQL_SERVICE_ENABLED", "SERVICE_CONTROL_TOKEN"] {
+                    "MYSQL_SERVICE_ENABLED", "SERVICE_CONTROL_TOKEN"] {
             assert_eq!(values.get(key), "", "unexpected env key: {key}");
         }
         assert_eq!(values.get("DATABASE_PROVIDER"), "postgresql");
+        assert_eq!(values.get("TRACCAR_ENABLED"), "true");
         assert_eq!(values.get("TRACCAR_DATABASE_MODE"), "shared");
         assert!(values.get("TRACCAR_DATABASE_PASSWORD").len() >= 32);
         assert!(values.get("TRACCAR_ADMIN_PASSWORD").len() >= 32);
     }
 
     #[test]
-    fn production_speech_is_opt_in() {
+    fn production_speech_is_on_by_default_and_can_be_disabled() {
         let result = build(&Options { flavor: Some("production".to_string()), ..Options::default() }).unwrap();
         let values = parse_env(&result.env);
         assert_eq!(values.get("COMPOSE_PROFILES"), "operations");
-        assert_eq!(values.get("SPEECH_ENABLED"), "");
-        assert_eq!(values.get("TRANSCRIPTION_ENABLED"), "");
-        assert_eq!(values.get("DICTATION_ENABLED"), "");
+        assert_eq!(values.get("SPEECH_ENABLED"), "true");
+        assert_eq!(values.get("TRANSCRIPTION_ENABLED"), "true");
+        assert_eq!(values.get("DICTATION_ENABLED"), "true");
         assert_eq!(values.get("SPEECH_WORKER_MODE"), "");
         assert!(values.entries.iter().any(|(key, value)| key == "SPEECH_S3_BUCKET_NAME" && value.is_empty()));
         let enabled = build(&Options { flavor: Some("production".to_string()), modules: Some("transcription".to_string()), ..Options::default() }).unwrap();
