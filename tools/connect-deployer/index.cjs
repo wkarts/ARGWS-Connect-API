@@ -345,10 +345,10 @@ function build(options) {
   // The Deployer always emits compose.yaml even when its source flavor uses
   // docker-compose.yml. The private controller must inspect the generated
   // filename, never assume the source repository filename is deployed.
-  const deployedCompose = base.compose.replace(
-    /SERVICE_CONTROL_COMPOSE_FILE:\\s*docker-compose(?:\\.dev)?\\.ya?ml/g,
-    'SERVICE_CONTROL_COMPOSE_FILE: compose.yaml',
-  );
+  const deployedCompose = base.compose
+    .replace('SERVICE_CONTROL_COMPOSE_FILE: docker-compose.yml', 'SERVICE_CONTROL_COMPOSE_FILE: compose.yaml')
+    .replace('SERVICE_CONTROL_COMPOSE_FILE: docker-compose.dev.yaml', 'SERVICE_CONTROL_COMPOSE_FILE: compose.yaml')
+    .replace('SERVICE_CONTROL_COMPOSE_FILE: docker-compose.yaml', 'SERVICE_CONTROL_COMPOSE_FILE: compose.yaml');
   const report = validate({ compose: deployedCompose, env: finalEnv, modules, flavor: base.flavor });
   return {
     ...base,
