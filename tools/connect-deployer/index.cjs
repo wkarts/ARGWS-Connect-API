@@ -248,6 +248,7 @@ function compactNewEnv(env, options) {
   const optionalFalseFlags = new Set([
     'PUSHER_ENABLED', 'SQS_ENABLED', 'NATS_ENABLED', 'KAFKA_ENABLED',
     'MYSQL_SERVICE_ENABLED', 'KAFKA_AUTO_CREATE_TOPICS',
+    'TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED', 'DICTATION_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION',
   ]);
   const legacyControllerPrefix = /^SERVICE_CONTROL_/;
   const explicit = new Set((options.sets || []).map((line) => line.split('=')[0]));
