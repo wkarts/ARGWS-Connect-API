@@ -1,0 +1,947 @@
+name: ${COMPOSE_PROJECT_NAME:-argws-connect-canary}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+    max-file: "${DOCKER_LOG_MAX_FILE:-5}"
+
+services:
+  api-argws-connect-canary:
+    image: ${ARGWS_CONNECT_API_IMAGE:-ghcr.io/wkarts/argws-connect-api:develop}
+    cpu_shares: 1024
+    stop_grace_period: 120s
+    pull_policy: always
+    container_name: api-argws-connect-canary
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      SPEECH_ENGINE: ${SPEECH_ENGINE:-whisper.cpp}
+      SPEECH_S3_BUCKET_NAME: ${SPEECH_S3_BUCKET_NAME:-}
+      DICTATION_ENABLED: ${DICTATION_ENABLED:-false}
+      TRACCAR_ENABLED: "${TRACCAR_ENABLED:-false}"
+      TRACCAR_MODE: "${TRACCAR_MODE:-disabled}"
+      TRACCAR_URL: "${TRACCAR_URL:-}"
+      TRACCAR_RECEIVER_URL: "${TRACCAR_RECEIVER_URL:-}"
+      TRACCAR_TOKEN: "${TRACCAR_TOKEN:-}"
+      TRACCAR_ALLOWED_ORIGINS: "${TRACCAR_ALLOWED_ORIGINS:-}"
+      TRACCAR_INTERNAL_URL: "${TRACCAR_INTERNAL_URL:-http://traccar:8082}"
+      TRACCAR_INTERNAL_RECEIVER_URL: "${TRACCAR_INTERNAL_RECEIVER_URL:-http://traccar:5055}"
+      TRACCAR_ADMIN_EMAIL: "${TRACCAR_ADMIN_EMAIL:-connect-admin@localhost.invalid}"
+      TRACCAR_ADMIN_PASSWORD: "${TRACCAR_ADMIN_PASSWORD:-}"
+      FINDHUB_HISTORY_RETENTION_DAYS: "${FINDHUB_HISTORY_RETENTION_DAYS:-30}"
+      FINDHUB_MAP_TILE_URL: "${FINDHUB_MAP_TILE_URL:-}"
+      FINDHUB_CREDENTIALS_KEY: "${FINDHUB_CREDENTIALS_KEY:-}"
+      FINDHUB_DEFAULT_TRACKING_INTERVAL_SECONDS: "${FINDHUB_DEFAULT_TRACKING_INTERVAL_SECONDS:-60}"
+      FINDHUB_MIN_TRACKING_INTERVAL_SECONDS: "${FINDHUB_MIN_TRACKING_INTERVAL_SECONDS:-30}"
+      FINDHUB_LOCATION_TIMEOUT_MS: "${FINDHUB_LOCATION_TIMEOUT_MS:-30000}"
+      FINDHUB_STORE_POSITION_HISTORY: "${FINDHUB_STORE_POSITION_HISTORY:-false}"
+      FINDHUB_TRACCAR_TIMEOUT_MS: "${FINDHUB_TRACCAR_TIMEOUT_MS:-10000}"
+      MANAGER_FEATURE_TEST_MESSAGE_CONTACTS: ${MANAGER_FEATURE_TEST_MESSAGE_CONTACTS:-true}
+      MANAGER_FEATURE_INSTANCE_TEST_MESSAGE: ${MANAGER_FEATURE_INSTANCE_TEST_MESSAGE:-true}
+      MANAGER_FEATURE_CONVERSATIONS: ${MANAGER_FEATURE_CONVERSATIONS:-true}
+      SERVER_TYPE: http
+      SERVER_PORT: "8080"
+      DOCKER_ENV: "true"
+      DATABASE_MIGRATION_MAX_ATTEMPTS: ${DATABASE_MIGRATION_MAX_ATTEMPTS:-60}
+      DATABASE_MIGRATION_RETRY_SECONDS: ${DATABASE_MIGRATION_RETRY_SECONDS:-2}
+      LOG_QRCODE: ${LOG_QRCODE:-true}
+      SPEECH_ENABLED: ${SPEECH_ENABLED:-${TRANSCRIPTION_ENABLED:-false}}
+      MANAGER_FEATURE_TRANSCRIPTION: ${MANAGER_FEATURE_TRANSCRIPTION:-false}
+      SPEECH_MODELS_PATH: ${SPEECH_MODELS_PATH:-/models}
+      SPEECH_TRANSCRIPTION_QUEUE: ${SPEECH_TRANSCRIPTION_QUEUE:-${TRANSCRIPTION_QUEUE:-speech.transcription}}
+      SPEECH_DICTATION_QUEUE: ${SPEECH_DICTATION_QUEUE:-speech.dictation}
+      TRANSCRIPTION_ENABLED: ${TRANSCRIPTION_ENABLED:-false}
+      TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-local}
+      TRANSCRIPTION_QUEUE: ${TRANSCRIPTION_QUEUE:-speech.transcription}
+      TRANSCRIPTION_MAX_AUDIO_BYTES: ${TRANSCRIPTION_MAX_AUDIO_BYTES:-26214400}
+      TRANSCRIPTION_LOCAL_MODEL: ${TRANSCRIPTION_LOCAL_MODEL:-whisper-base-q5_1}
+      TRANSCRIPTION_LOCAL_DEVICE: ${TRANSCRIPTION_LOCAL_DEVICE:-cpu}
+      TRANSCRIPTION_LOCAL_DTYPE: ${TRANSCRIPTION_LOCAL_DTYPE:-q5_1}
+      TRANSCRIPTION_SOURCE_RETENTION_SECONDS: ${TRANSCRIPTION_SOURCE_RETENTION_SECONDS:-2592000}
+      TRANSCRIPTION_SOURCE_CLEANUP_INTERVAL_SECONDS: ${TRANSCRIPTION_SOURCE_CLEANUP_INTERVAL_SECONDS:-900}
+      ARGWS_CONNECT_DOCS_INTERNAL_URL: ${ARGWS_CONNECT_DOCS_INTERNAL_URL:-http://docs-argws-connect-canary:8080}
+      ARGWS_CONNECT_DOCS_INTERNAL_BASE_PATH: ${ARGWS_CONNECT_DOCS_INTERNAL_BASE_PATH:-/manager/docs}
+      OPERATIONS_ENABLED: ${OPERATIONS_ENABLED:-false}
+      OPERATIONS_AGENT_URL: ${OPERATIONS_AGENT_URL:-http://operations:8092}
+      OPERATIONS_INTERNAL_TOKEN: ${OPERATIONS_INTERNAL_TOKEN:-}
+      MANAGER_FEATURE_DOCS: ${MANAGER_FEATURE_DOCS:-true}
+      MANAGER_FEATURE_VOICE: ${MANAGER_FEATURE_VOICE:-true}
+      MANAGER_FEATURE_VOICE_EXTENSIONS: ${MANAGER_FEATURE_VOICE_EXTENSIONS:-true}
+      MANAGER_FEATURE_VOICE_QUEUES: ${MANAGER_FEATURE_VOICE_QUEUES:-true}
+      MANAGER_FEATURE_FLOWS: ${MANAGER_FEATURE_FLOWS:-true}
+      MANAGER_FEATURE_AUTOMATIONS: ${MANAGER_FEATURE_AUTOMATIONS:-true}
+      MANAGER_FEATURE_CONTACTS: ${MANAGER_FEATURE_CONTACTS:-true}
+      MANAGER_FEATURE_MESSAGES: ${MANAGER_FEATURE_MESSAGES:-true}
+      MANAGER_FEATURE_USERS: ${MANAGER_FEATURE_USERS:-false}
+      MANAGER_FEATURE_PERMISSIONS: ${MANAGER_FEATURE_PERMISSIONS:-false}
+      MANAGER_FEATURE_AUDIT: ${MANAGER_FEATURE_AUDIT:-false}
+      MANAGER_FEATURE_SECURITY: ${MANAGER_FEATURE_SECURITY:-false}
+      MANAGER_FEATURE_UPDATES: ${MANAGER_FEATURE_UPDATES:-true}
+      MANAGER_FEATURE_SETTINGS: ${MANAGER_FEATURE_SETTINGS:-true}
+    depends_on:
+      postgres-argws-connect-canary:
+        condition: service_healthy
+      redis-argws-connect-canary:
+        condition: service_healthy
+      rabbitmq-argws-connect-canary:
+        condition: service_healthy
+      minio-argws-connect-canary:
+        condition: service_healthy
+      docs-argws-connect-canary:
+        condition: service_healthy
+    ports:
+      - "${ARGWS_CONNECT_BIND_ADDRESS:-127.0.0.1}:${ARGWS_CONNECT_API_HOST_PORT:-38082}:8080"
+    volumes:
+      - ${ARGWS_CONNECT_INSTANCES_DATA_PATH:-./volumes/instances}:/argws-connect/instances
+      - ${SPEECH_MODELS_HOST_PATH:-./models}:/models
+    networks: [argws-connect-canary-net]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    logging: *default-logging
+
+  mysql-argws-connect-canary:
+    depends_on:
+      mysql-volume-init-argws-connect-canary:
+        condition: service_healthy
+    profiles: ["mysql"]
+    image: ${ARGWS_CONNECT_MYSQL_IMAGE:-ghcr.io/wkarts/argws-connect-mysql:8.0}
+    pull_policy: always
+    container_name: mysql-argws-connect-canary
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-argws_connect_api}
+      MYSQL_USER: ${MYSQL_USERNAME:-argws_connect}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-CHANGE_ME_MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-CHANGE_ME_MYSQL_ROOT_PASSWORD}
+      TZ: ${TZ:-America/Bahia}
+    expose: ["3306"]
+    volumes:
+      - ${ARGWS_CONNECT_MYSQL_DATA_PATH:-./volumes/mysql}:/var/lib/mysql
+    networks:
+      argws-connect-canary-net:
+        aliases: [mysql-argws-connect-canary]
+    healthcheck:
+      test: ['CMD-SHELL', 'MYSQL_PWD="$${MYSQL_ROOT_PASSWORD}" mysqladmin ping -h 127.0.0.1 -u root --silent']
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: "${DOCKER_LOG_MAX_FILE:-5}"
+  transcription-service-argws-connect-canary:
+    scale: 1
+    cgroup_parent: ${SPEECH_CGROUP_PARENT:-}
+    profiles:
+    - transcription
+    image: ${TRANSCRIPTION_SERVICE_IMAGE:-ghcr.io/wkarts/connect-transcription-service:develop}
+    pull_policy: always
+    restart: on-failure:3
+    init: true
+    env_file:
+    - .env
+    environment:
+      OMP_WAIT_POLICY: PASSIVE
+      MKL_NUM_THREADS: ${SPEECH_INFERENCE_THREADS:-1}
+      OPENBLAS_NUM_THREADS: ${SPEECH_INFERENCE_THREADS:-1}
+      OMP_NUM_THREADS: ${SPEECH_INFERENCE_THREADS:-1}
+      DICTATION_JOB_DEADLINE_SECONDS: ${DICTATION_JOB_DEADLINE_SECONDS:-120}
+      DICTATION_MAX_DURATION_SECONDS: ${DICTATION_MAX_DURATION_SECONDS:-60}
+      SPEECH_WHISPER_MODEL_SHA256: ${SPEECH_WHISPER_MODEL_SHA256:-}
+      SPEECH_WHISPER_MODEL_FILE: ${SPEECH_WHISPER_MODEL_FILE:-/models/whisper.cpp/base-q5_1/ggml-base-q5_1.bin}
+      SPEECH_WHISPER_CPP_PORT: ${SPEECH_WHISPER_CPP_PORT:-8178}
+      SPEECH_WHISPER_CPP_BINARY: ${SPEECH_WHISPER_CPP_BINARY:-/usr/local/bin/whisper-server}
+      SPEECH_CONTROL_TIMEOUT_MS: ${SPEECH_CONTROL_TIMEOUT_MS:-10000}
+      SPEECH_CONTROL_PROBE_INTERVAL_MS: ${SPEECH_CONTROL_PROBE_INTERVAL_MS:-2500}
+      SPEECH_DICTATION_WEIGHT: ${SPEECH_DICTATION_WEIGHT:-3}
+      SPEECH_POOL_PREFETCH: ${SPEECH_POOL_PREFETCH:-10}
+      SPEECH_CHUNK_DEADLINE_SECONDS: ${SPEECH_CHUNK_DEADLINE_SECONDS:-180}
+      SPEECH_CHUNK_SECONDS: ${SPEECH_CHUNK_SECONDS:-15}
+      SPEECH_MODEL_IDLE_TTL_SECONDS: ${SPEECH_MODEL_IDLE_TTL_SECONDS:-300}
+      SPEECH_INFERENCE_INTER_THREADS: ${SPEECH_INFERENCE_INTER_THREADS:-1}
+      SPEECH_INFERENCE_THREADS: ${SPEECH_INFERENCE_THREADS:-1}
+      DICTATION_ENABLED: ${DICTATION_ENABLED:-false}
+      SPEECH_ENGINE: ${SPEECH_ENGINE:-whisper.cpp}
+      SPEECH_S3_BUCKET_NAME: ${SPEECH_S3_BUCKET_NAME:-}
+      TRANSCRIPTION_ENABLED: ${TRANSCRIPTION_ENABLED:-false}
+      SPEECH_ENABLED: ${SPEECH_ENABLED:-${TRANSCRIPTION_ENABLED:-false}}
+      SPEECH_GLOBAL_CONCURRENCY: ${SPEECH_GLOBAL_CONCURRENCY:-1}
+      SPEECH_SHUTDOWN_GRACE_SECONDS: ${SPEECH_SHUTDOWN_GRACE_SECONDS:-90}
+      SPEECH_MAX_DURATION_SECONDS: ${SPEECH_MAX_DURATION_SECONDS:-3600}
+      SPEECH_TRANSCRIPTION_QUEUE: ${SPEECH_TRANSCRIPTION_QUEUE:-${TRANSCRIPTION_QUEUE:-speech.transcription}}
+      SPEECH_DICTATION_QUEUE: ${SPEECH_DICTATION_QUEUE:-speech.dictation}
+      SPEECH_PROVIDER: ${SPEECH_PROVIDER:-${TRANSCRIPTION_PROVIDER:-local}}
+      SPEECH_MODEL: ${SPEECH_MODEL:-whisper-base-q5_1}
+      SPEECH_DEVICE: ${SPEECH_DEVICE:-${TRANSCRIPTION_LOCAL_DEVICE:-cpu}}
+      SPEECH_DTYPE: ${SPEECH_DTYPE:-q5_1}
+      TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-local}
+      TRANSCRIPTION_QUEUE: ${TRANSCRIPTION_QUEUE:-speech.transcription}
+      TRANSCRIPTION_MAX_AUDIO_BYTES: ${TRANSCRIPTION_MAX_AUDIO_BYTES:-26214400}
+      TRANSCRIPTION_LOCAL_MODEL: ${TRANSCRIPTION_LOCAL_MODEL:-whisper-base-q5_1}
+      TRANSCRIPTION_LOCAL_DEVICE: ${TRANSCRIPTION_LOCAL_DEVICE:-cpu}
+      TRANSCRIPTION_LOCAL_DTYPE: ${TRANSCRIPTION_LOCAL_DTYPE:-q5_1}
+      SPEECH_MODEL_PATH: ${SPEECH_MODEL_PATH:-/models/whisper.cpp/base-q5_1}
+      SPEECH_MODEL_CACHE_DIR: ${SPEECH_MODEL_CACHE_DIR:-/models}
+      SPEECH_PCM_FAST_PATH: ${SPEECH_PCM_FAST_PATH:-true}
+      SPEECH_SKIP_DIGITAL_SILENCE: ${SPEECH_SKIP_DIGITAL_SILENCE:-true}
+      SPEECH_PREWARM: ${SPEECH_PREWARM:-false}
+      SPEECH_MODEL_KEEP_WARM: ${SPEECH_MODEL_KEEP_WARM:-false}
+      SPEECH_STRIDE_SECONDS: ${SPEECH_STRIDE_SECONDS:-1}
+      SPEECH_DICTATION_CHUNK_SECONDS: ${SPEECH_DICTATION_CHUNK_SECONDS:-5}
+      SPEECH_DICTATION_STRIDE_SECONDS: ${SPEECH_DICTATION_STRIDE_SECONDS:-1}
+    depends_on:
+      api-argws-connect-canary:
+        condition: service_healthy
+      rabbitmq-argws-connect-canary:
+        condition: service_healthy
+      minio-argws-connect-canary:
+        condition: service_healthy
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    mem_limit: ${SPEECH_SERVICE_MEMORY:-1280m}
+    memswap_limit: ${SPEECH_SERVICE_MEMORY:-1280m}
+    stop_grace_period: 105s
+    cpus: ${SPEECH_SERVICE_CPUS:-1.00}
+    pids_limit: 128
+    tmpfs:
+    - /tmp:size=${SPEECH_SERVICE_TMPFS_SIZE:-128m},mode=1777,noexec,nosuid,nodev
+    volumes:
+    - ${SPEECH_MODELS_HOST_PATH:-./models}:/models:ro
+    networks:
+    - argws-connect-canary-net
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - test -f /tmp/transcription-service.ready
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: ${DOCKER_LOG_MAX_FILE:-5}
+  operations-argws-connect-canary:
+    container_name: operations-argws-connect-canary
+    profiles: ["operations"]
+    image: ${ARGWS_CONNECT_API_IMAGE:-ghcr.io/wkarts/argws-connect-api:develop}
+    pull_policy: always
+    restart: unless-stopped
+    entrypoint: ["node", "/argws-connect/operations-agent/server.cjs"]
+    environment:
+      TZ: ${TZ:-America/Bahia}
+      OPERATIONS_INTERNAL_TOKEN: ${OPERATIONS_INTERNAL_TOKEN:-}
+      OPERATIONS_DATA_PATH: /data
+      OPERATIONS_HOT_DAYS: ${OPERATIONS_HOT_DAYS:-3}
+      OPERATIONS_RETENTION_DAYS: ${OPERATIONS_RETENTION_DAYS:-90}
+      OPERATIONS_CHECKS: '[{"service":"api","type":"http","url":"http://api-argws-connect-canary:8080/health"},{"service":"docs","type":"http","url":"http://docs-argws-connect-canary:8080/health"},{"service":"database","type":"tcp","url":"tcp://postgres-argws-connect-canary:5432"},{"service":"cache","type":"tcp","url":"tcp://redis-argws-connect-canary:6379"},{"service":"events","type":"tcp","url":"tcp://rabbitmq-argws-connect-canary:5672"},{"service":"storage","type":"http","url":"http://minio-argws-connect-canary:9000/minio/health/live"}]'
+    expose: ["8092"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 192m
+    cpus: "0.50"
+    pids_limit: 64
+    volumes:
+      - ${ARGWS_CONNECT_OPERATIONS_DATA_PATH:-./volumes/operations}:/data
+    networks:
+      argws-connect-canary-net:
+        aliases: [operations]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8092/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: "${DOCKER_LOG_MAX_FILE:-5}"
+
+  docs-argws-connect-canary:
+    image: ${ARGWS_CONNECT_DOCS_IMAGE:-ghcr.io/wkarts/argws-connect-docs:develop}
+    pull_policy: always
+    container_name: docs-argws-connect-canary
+    restart: unless-stopped
+    environment:
+      BASE_PATH: ${ARGWS_CONNECT_DOCS_INTERNAL_BASE_PATH:-/manager/docs}
+      SERVER_URL: ${SERVER_URL:-}
+      API_REFERENCE_CONFIG: >-
+        {"sources":[{"url":"openapi/connect-api.openapi.json","title":"Connect|API REST API","slug":"rest","default":true},{"url":"openapi/findhub.openapi.json","title":"Connect|API Google Find Hub","slug":"findhub"},{"url":"openapi/meta-compatible.openapi.json","title":"Connect|API Meta Compatible","slug":"meta-compatible"},{"url":"openapi/connect-api-events.asyncapi.json","title":"Connect|API Events","slug":"events"}],"theme":"none","layout":"modern","darkMode":false,"showOperationId":true,"modelsSectionLabel":"Schemas","operationTitleSource":"summary","documentDownloadType":"both","showDeveloperTools":"localhost","customCss":".light-mode{--scalar-color-accent:#2563eb;--scalar-background-1:#ffffff;--scalar-background-2:#f7f9fc;--scalar-background-3:#eef3f9;--scalar-color-1:#0f172a;--scalar-color-2:#475569;--scalar-color-3:#64748b;--scalar-border-color:#dbe4ef}.dark-mode{--scalar-color-accent:#2f6df6;--scalar-background-1:#0f172a;--scalar-background-2:#111827;--scalar-background-3:#172033;--scalar-color-1:#f8fafc;--scalar-color-2:#cbd5e1;--scalar-color-3:#94a3b8;--scalar-border-color:#263249}"}
+    ports:
+      - "${ARGWS_CONNECT_BIND_ADDRESS:-127.0.0.1}:${ARGWS_CONNECT_DOCS_HOST_PORT:-38182}:8080"
+    networks: [argws-connect-canary-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    logging: *default-logging
+
+  postgres-argws-connect-canary:
+    image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
+    pull_policy: always
+    container_name: postgres-argws-connect-canary
+    restart: unless-stopped
+    env_file: [.env]
+    command: ["postgres", "-c", "max_connections=${POSTGRES_MAX_CONNECTIONS:-300}", "-c", "listen_addresses=*"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DATABASE:-argws_connect_api}
+      POSTGRES_USER: ${POSTGRES_USERNAME:-argws_connect}
+      TZ: ${TZ:-America/Bahia}
+    expose: ["5432"]
+    volumes:
+      - ${ARGWS_CONNECT_POSTGRES_DATA_PATH:-./volumes/postgres}:/var/lib/postgresql/data
+    networks:
+      argws-connect-canary-net:
+        aliases: [postgres-argws-connect-canary]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+    logging: *default-logging
+
+  redis-argws-connect-canary:
+    image: ${ARGWS_CONNECT_REDIS_IMAGE:-ghcr.io/wkarts/argws-connect-redis:latest}
+    pull_policy: always
+    container_name: redis-argws-connect-canary
+    restart: unless-stopped
+    env_file: [.env]
+    command: ["sh", "-c", "exec redis-server --port 6379 --appendonly yes --requirepass \"$${REDIS_PASSWORD}\""]
+    expose: ["6379"]
+    volumes:
+      - ${ARGWS_CONNECT_REDIS_DATA_PATH:-./volumes/redis}:/data
+    networks:
+      argws-connect-canary-net:
+        aliases: [redis-argws-connect-canary]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+    logging: *default-logging
+
+  rabbitmq-argws-connect-canary:
+    image: ${ARGWS_CONNECT_RABBITMQ_IMAGE:-ghcr.io/wkarts/argws-connect-rabbitmq:management}
+    pull_policy: always
+    container_name: rabbitmq-argws-connect-canary
+    restart: unless-stopped
+    cpus: "${RABBITMQ_CPUS:-2.00}"
+    mem_limit: ${RABBITMQ_MEMORY:-2g}
+    memswap_limit: ${RABBITMQ_MEMORY:-2g}
+    pids_limit: ${RABBITMQ_PIDS_LIMIT:-256}
+    environment:
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: >-
+        ${RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS:-+S 2:2 +SDcpu 1 +SDio 1 +A 4 -rabbit vm_memory_high_watermark {absolute,${RABBITMQ_MEMORY_WATERMARK_BYTES:-1073741824}}}
+      RABBITMQ_CTL_ERL_ARGS: ${RABBITMQ_CTL_ERL_ARGS:-+S 1:1 +SDcpu 1 +SDio 1 +A 1}
+    env_file: [.env]
+    expose: ["5672", "15672", "15692"]
+    volumes:
+      - ${ARGWS_CONNECT_RABBITMQ_DATA_PATH:-./volumes/rabbitmq}:/var/lib/rabbitmq
+    networks:
+      argws-connect-canary-net:
+        aliases: [rabbitmq-argws-connect-canary]
+    healthcheck:
+      test: ["CMD", "timeout", "${RABBITMQ_HEALTHCHECK_CONNECT_TIMEOUT:-2}", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/5672"]
+      interval: ${RABBITMQ_HEALTHCHECK_INTERVAL:-30s}
+      timeout: ${RABBITMQ_HEALTHCHECK_TIMEOUT:-3s}
+      retries: ${RABBITMQ_HEALTHCHECK_RETRIES:-10}
+      start_period: ${RABBITMQ_HEALTHCHECK_START_PERIOD:-120s}
+    logging: *default-logging
+
+  minio-argws-connect-canary:
+    image: ${ARGWS_CONNECT_MINIO_IMAGE:-ghcr.io/wkarts/argws-connect-minio:latest}
+    pull_policy: always
+    container_name: minio-argws-connect-canary
+    restart: unless-stopped
+    env_file: [.env]
+    command: server /data --console-address ":9001"
+    expose: ["9000", "9001"]
+    volumes:
+      - ${ARGWS_CONNECT_MINIO_DATA_PATH:-./volumes/minio}:/data
+    networks:
+      argws-connect-canary-net:
+        aliases: [minio-argws-connect-canary]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+    logging: *default-logging
+
+  nats-argws-connect-canary:
+    profiles: ["nats", "extended"]
+    image: ${ARGWS_CONNECT_NATS_IMAGE:-ghcr.io/wkarts/argws-connect-nats:2.10-alpine}
+    pull_policy: always
+    container_name: nats-argws-connect-canary
+    restart: unless-stopped
+    command: ["-js", "-m", "8222", "--store_dir", "/data"]
+    expose: ["4222", "8222"]
+    volumes:
+      - ${ARGWS_CONNECT_NATS_DATA_PATH:-./volumes/nats}:/data
+    networks:
+      argws-connect-canary-net:
+        aliases: [nats-argws-connect-canary]
+    logging: *default-logging
+
+  zookeeper-argws-connect-canary:
+    depends_on:
+      volume-init-argws-connect-canary:
+        condition: service_healthy
+    profiles: ["kafka", "extended"]
+    image: ${ARGWS_CONNECT_ZOOKEEPER_IMAGE:-ghcr.io/wkarts/argws-connect-zookeeper:7.5.0}
+    cpu_shares: 256
+    stop_grace_period: 90s
+    pull_policy: always
+    container_name: zookeeper-argws-connect-canary
+    restart: unless-stopped
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    expose: ["2181"]
+    volumes:
+      - ${ARGWS_CONNECT_ZOOKEEPER_DATA_PATH:-./volumes/zookeeper/data}:/var/lib/zookeeper/data
+      - ${ARGWS_CONNECT_ZOOKEEPER_LOG_PATH:-./volumes/zookeeper/log}:/var/lib/zookeeper/log
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/2181"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+    networks:
+      argws-connect-canary-net:
+        aliases: [zookeeper-argws-connect-canary]
+    logging: *default-logging
+  kafka-argws-connect-canary:
+    profiles: ["kafka", "extended"]
+    image: ${ARGWS_CONNECT_KAFKA_IMAGE:-ghcr.io/wkarts/argws-connect-kafka:7.5.0}
+    cpu_shares: 256
+    stop_grace_period: 90s
+    pull_policy: always
+    container_name: kafka-argws-connect-canary
+    restart: unless-stopped
+    depends_on:
+      zookeeper-argws-connect-canary:
+        condition: service_healthy
+      volume-init-argws-connect-canary:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper-argws-connect-canary:2181
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-argws-connect-canary:9092
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    expose: ["9092"]
+    volumes:
+      - ${ARGWS_CONNECT_KAFKA_DATA_PATH:-./volumes/kafka}:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9092"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+    networks:
+      argws-connect-canary-net:
+        aliases: [kafka-argws-connect-canary]
+    logging: *default-logging
+
+  # BEGIN OPTIONAL TRACCAR
+  traccar-argws-connect-canary:
+    container_name: traccar-argws-connect-canary
+    profiles: [traccar]
+    image: ${ARGWS_CONNECT_TRACCAR_IMAGE:-ghcr.io/wkarts/argws-connect-traccar:6.15.3-alpine}
+    restart: unless-stopped
+    cpu_shares: 384
+    stop_grace_period: 90s
+    depends_on:
+      traccar-db-prepare-argws-connect-canary:
+        condition: service_completed_successfully
+    environment:
+      CONFIG_USE_ENVIRONMENT_VARIABLES: "true"
+      DATABASE_DRIVER: org.postgresql.Driver
+      DATABASE_URL: jdbc:postgresql://${TRACCAR_DATABASE_HOST:-traccar-postgres-argws-connect-canary}:5432/traccar
+      DATABASE_USER: traccar
+      DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
+      WEB_PORT: "8082"
+      OSMAND_PORT: "5055"
+      OSMAND_ADDRESS: 0.0.0.0
+      PROTOCOLS_ENABLE: osmand
+      SERVER_STATISTICS: ""
+      GEOCODER_ENABLE: "false"
+      TZ: ${TZ:-America/Bahia}
+    expose: ["8082", "5055"]
+    volumes:
+      - ${ARGWS_CONNECT_TRACCAR_DATA_PATH:-./volumes/traccar}:/opt/traccar/data
+    networks:
+      argws-connect-canary-net:
+        aliases: [traccar]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -S --spider -T 5 http://127.0.0.1:8082/api/server 2>&1 | grep -Eq 'HTTP/[0-9.]+ (200|401)'"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: "${DOCKER_LOG_MAX_FILE:-5}"
+  traccar-postgres-argws-connect-canary:
+    container_name: traccar-postgres-argws-connect-canary
+    profiles: ["${TRACCAR_LEGACY_DB_PROFILE:-traccar}"]
+    image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
+    restart: unless-stopped
+    cpu_shares: 512
+    stop_grace_period: 120s
+    environment:
+      POSTGRES_DB: traccar
+      POSTGRES_USER: traccar
+      POSTGRES_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
+      TRACCAR_DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        set -Eeuo pipefail
+        : "$${TRACCAR_DATABASE_PASSWORD:?TRACCAR_DATABASE_PASSWORD nao configurada}"
+        data_directory="$${PGDATA:-/var/lib/postgresql/data}"
+        postgres_pid=''
+        recovery_role_pending=false
+
+        # Empty volume: retain the upstream PostgreSQL initialization behavior.
+        if [ ! -s "$$data_directory/PG_VERSION" ]; then
+          exec /usr/local/bin/docker-entrypoint.sh postgres
+        fi
+
+        # Existing volume: preserve data and reconcile only the missing Traccar identity.
+        if ! command -v gosu >/dev/null 2>&1; then
+          echo 'gosu nao esta disponivel na imagem PostgreSQL do Traccar.' >&2
+          exit 30
+        fi
+
+        start_postgres() {
+          /usr/local/bin/docker-entrypoint.sh postgres &
+          postgres_pid="$$!"
+        }
+
+        shutdown_postgres() {
+          if [ -n "$${postgres_pid:-}" ] && kill -0 "$$postgres_pid" 2>/dev/null; then
+            kill -TERM "$$postgres_pid" 2>/dev/null || true
+          fi
+          if [ -n "$${postgres_pid:-}" ]; then
+            wait "$$postgres_pid" || true
+          fi
+          postgres_pid=''
+        }
+
+        demote_recovery_role() {
+          [ "$$recovery_role_pending" = true ] || return 0
+          if PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -v ON_ERROR_STOP=1 -h 127.0.0.1 -U traccar -d template1 -c 'ALTER ROLE traccar NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS' >/dev/null; then
+            recovery_role_pending=false
+            return 0
+          fi
+          return 1
+        }
+
+        cleanup_recovery_role() {
+          [ "$$recovery_role_pending" = true ] || return 0
+          if demote_recovery_role; then
+            return 0
+          fi
+          shutdown_postgres
+          if printf '%s\n' 'ALTER ROLE traccar NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;' | gosu postgres postgres --single -D "$$data_directory" template1 >/dev/null; then
+            recovery_role_pending=false
+            return 0
+          fi
+          return 1
+        }
+
+        abort_recovery() {
+          code="$$1"
+          message="$$2"
+          echo "$$message" >&2
+          if ! cleanup_recovery_role; then
+            echo 'Nao foi possivel remover os privilegios temporarios de recuperacao do Traccar.' >&2
+          fi
+          shutdown_postgres
+          exit "$$code"
+        }
+
+        on_signal() {
+          cleanup_recovery_role || true
+          shutdown_postgres
+          exit 0
+        }
+        trap on_signal INT TERM
+
+        wait_for_server() {
+          for attempt in $$(seq 1 60); do
+            if [ -S /var/run/postgresql/.s.PGSQL.5432 ]; then
+              return 0
+            fi
+            if ! kill -0 "$$postgres_pid" 2>/dev/null; then
+              wait "$$postgres_pid" || true
+              return 1
+            fi
+            sleep 1
+          done
+          return 1
+        }
+
+        start_postgres
+        if ! wait_for_server; then
+          shutdown_postgres
+          echo 'PostgreSQL do Traccar nao ficou disponivel.' >&2
+          exit 31
+        fi
+
+        # Standard clusters retain the upstream postgres superuser. Prefer that route.
+        admin_ready=false
+        admin_probe=''
+        for attempt in $$(seq 1 60); do
+          if admin_probe="$$(gosu postgres psql --no-password -h /var/run/postgresql -U postgres -d postgres -tAc 'SELECT 1' 2>&1)"; then
+            admin_ready=true
+            break
+          fi
+          if printf '%s' "$$admin_probe" | grep -Fq 'role "postgres" does not exist'; then
+            break
+          fi
+          if ! kill -0 "$$postgres_pid" 2>/dev/null; then
+            shutdown_postgres
+            exit 31
+          fi
+          sleep 1
+        done
+
+        if [ "$$admin_ready" = true ]; then
+          role_exists="$$(gosu postgres psql --no-password -h /var/run/postgresql -U postgres -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname = 'traccar'")"
+          role_created=false
+          if [ "$$role_exists" != 1 ]; then
+            gosu postgres psql --no-password -v ON_ERROR_STOP=1 -v traccar_password="$$TRACCAR_DATABASE_PASSWORD" -h /var/run/postgresql -U postgres -d postgres -c "CREATE ROLE traccar LOGIN PASSWORD :'traccar_password'"
+            role_created=true
+          fi
+
+          database_exists="$$(gosu postgres psql --no-password -h /var/run/postgresql -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'traccar'")"
+          if [ "$$database_exists" != 1 ]; then
+            gosu postgres psql --no-password -v ON_ERROR_STOP=1 -h /var/run/postgresql -U postgres -d postgres -c 'CREATE DATABASE traccar OWNER traccar'
+          elif [ "$$role_created" = true ]; then
+            gosu postgres psql --no-password -v ON_ERROR_STOP=1 -h /var/run/postgresql -U postgres -d postgres -c 'ALTER DATABASE traccar OWNER TO traccar'
+          fi
+        else
+          # A legacy cluster can have a custom initial superuser. Do not mutate an
+          # existing Traccar role or password. Recover only when PostgreSQL proves that
+          # both standard identities are absent, as in a never-finished first startup.
+          target_probe=''
+          if target_probe="$$(PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -h 127.0.0.1 -U traccar -d traccar -tAc 'SELECT 1' 2>&1)" && [ "$$target_probe" = 1 ]; then
+            wait "$$postgres_pid"
+            exit $$?
+          fi
+
+          if ! printf '%s' "$$admin_probe" | grep -Fq 'role "postgres" does not exist' || ! printf '%s' "$$target_probe" | grep -Fq 'role "traccar" does not exist'; then
+            echo 'O volume do PostgreSQL do Traccar possui uma identidade existente que nao sera alterada automaticamente.' >&2
+            [ -z "$$admin_probe" ] || printf '%s\n' "$$admin_probe" >&2
+            [ -z "$$target_probe" ] || printf '%s\n' "$$target_probe" >&2
+            shutdown_postgres
+            exit 32
+          fi
+
+          echo 'Recuperando somente a identidade ausente do PostgreSQL do Traccar.' >&2
+          shutdown_postgres
+          recovery_password="$$(printf '%s' "$$TRACCAR_DATABASE_PASSWORD" | sed "s/'/''/g")"
+          if ! printf "CREATE ROLE traccar LOGIN SUPERUSER CREATEDB CREATEROLE PASSWORD '%s';\n" "$$recovery_password" | gosu postgres postgres --single -D "$$data_directory" template1 >/dev/null; then
+            echo 'Falha ao criar a identidade ausente do Traccar pelo modo de recuperacao do PostgreSQL.' >&2
+            exit 33
+          fi
+          recovery_role_pending=true
+
+          start_postgres
+          if ! wait_for_server; then
+            abort_recovery 33 'PostgreSQL do Traccar nao reiniciou apos a recuperacao da identidade.'
+          fi
+          recovery_ready=false
+          for attempt in $$(seq 1 60); do
+            if PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -h 127.0.0.1 -U traccar -d template1 -tAc 'SELECT 1' | grep -qx 1; then
+              recovery_ready=true
+              break
+            fi
+            if ! kill -0 "$$postgres_pid" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          if [ "$$recovery_ready" != true ]; then
+            abort_recovery 33 'A identidade recuperada do Traccar nao conseguiu acessar o PostgreSQL.'
+          fi
+
+          if ! database_exists="$$(PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -h 127.0.0.1 -U traccar -d template1 -tAc "SELECT 1 FROM pg_database WHERE datname = 'traccar'")"; then
+            abort_recovery 33 'Nao foi possivel verificar o banco dedicado do Traccar.'
+          fi
+          if [ "$$database_exists" != 1 ]; then
+            if ! PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -v ON_ERROR_STOP=1 -h 127.0.0.1 -U traccar -d template1 -c 'CREATE DATABASE traccar OWNER traccar'; then
+              abort_recovery 33 'Nao foi possivel criar o banco dedicado do Traccar.'
+            fi
+          elif ! PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -v ON_ERROR_STOP=1 -h 127.0.0.1 -U traccar -d template1 -c 'ALTER DATABASE traccar OWNER TO traccar'; then
+            abort_recovery 33 'Nao foi possivel atribuir o banco dedicado ao Traccar.'
+          fi
+          if ! demote_recovery_role; then
+            abort_recovery 33 'Nao foi possivel remover os privilegios temporarios de recuperacao do Traccar.'
+          fi
+        fi
+
+        # Existing role passwords are intentionally never changed.
+        PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -h 127.0.0.1 -U traccar -d traccar -tAc 'SELECT 1' | grep -qx 1
+        wait "$$postgres_pid"
+    volumes:
+      - ${ARGWS_CONNECT_TRACCAR_DB_PATH:-./volumes/traccar-postgres}:/var/lib/postgresql/data
+    networks: [argws-connect-canary-net]
+    healthcheck:
+      test: ['CMD-SHELL', 'PGPASSWORD="$${TRACCAR_DATABASE_PASSWORD}" psql --no-password -h 127.0.0.1 -U traccar -d traccar -tAc "SELECT 1" | grep -qx 1']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 75s
+  traccar-bootstrap-argws-connect-canary:
+    container_name: traccar-bootstrap-argws-connect-canary
+    profiles: [traccar]
+    image: ghcr.io/wkarts/argws-connect-node:22-bookworm-slim
+    pull_policy: always
+    restart: unless-stopped
+    cpu_shares: 128
+    stop_grace_period: 30s
+    depends_on:
+      traccar-argws-connect-canary:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        node - <<'NODE'
+          'use strict';
+          // Internal-only one-time bootstrap. Never resets users or changes existing passwords.
+          const root = process.env.TRACCAR_INTERNAL_URL || 'http://traccar:8082';
+          const email = process.env.TRACCAR_ADMIN_EMAIL;
+          const password = process.env.TRACCAR_ADMIN_PASSWORD;
+          async function main() {
+            if (!email || !password || password.length < 32) throw new Error('Segredos Traccar nao preparados.');
+            let cookie = '';
+            async function request(path, method='GET', data, form=false) {
+              const response = await fetch(root+path, { method, redirect:'error', signal:AbortSignal.timeout(15000),
+                headers:{ ...(cookie?{Cookie:cookie}:{}), ...(data?{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'}:{}) },
+                body:data ? form ? new URLSearchParams(data).toString() : JSON.stringify(data) : undefined });
+              if(!response.ok) throw new Error('Traccar bootstrap recusado (HTTP '+response.status+').');
+              const set = response.headers.getSetCookie().map(x=>x.split(';')[0]).find(x=>x.startsWith('JSESSIONID=')); if(set) cookie=set;
+              return response.status===204?null:response.json();
+            }
+            let server;
+            for(let n=0;n<40;n++) {try {server=await request('/api/server');break;}catch {if(n===39)throw new Error('Traccar indisponivel no bootstrap.');await new Promise(r=>setTimeout(r,3000));}}
+            if(server.newServer===true) await request('/api/users','POST',{name:'Connect internal service',email,password});
+            await request('/api/session','POST',{email,password},true);
+            server=await request('/api/server');
+            if(server.registration) await request('/api/server','PUT',{...server,registration:false});
+            console.log('Traccar interno validado. Registro publico desabilitado; credenciais existentes preservadas.');
+          }
+          main().catch(()=>{console.error('Falha ao preparar Traccar. Verifique os segredos sem apagar usuarios/volumes. A API principal nao depende deste bootstrap.');process.exitCode=1;});
+        NODE
+        touch /tmp/traccar-bootstrap-ready
+        exec tail -f /dev/null
+    environment:
+      TRACCAR_INTERNAL_URL: http://traccar:8082
+      TRACCAR_ADMIN_EMAIL: ${TRACCAR_ADMIN_EMAIL:-connect-admin@localhost.invalid}
+      TRACCAR_ADMIN_PASSWORD: ${TRACCAR_ADMIN_PASSWORD:-}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/traccar-bootstrap-ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    networks: [argws-connect-canary-net]
+    logging:
+      driver: json-file
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: "${DOCKER_LOG_MAX_FILE:-5}"
+  traccar-db-prepare-argws-connect-canary:
+    container_name: traccar-db-prepare-argws-connect-canary
+    profiles: [traccar]
+    image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
+    pull_policy: always
+    restart: "no"
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        set -Eeuo pipefail
+        mode="$$TRACCAR_DATABASE_MODE"
+        : "$$TRACCAR_DATABASE_PASSWORD"
+        if [ "$$mode" = shared ]; then
+          : "$$POSTGRES_PASSWORD"
+          export PGPASSWORD="$$POSTGRES_PASSWORD"
+          ready=false
+          for attempt in $$(seq 1 60); do
+            if psql --no-password -X -qAt -h "$$PRIMARY_POSTGRES_HOST" -U "$$POSTGRES_USERNAME" -d postgres -c 'SELECT 1' 2>/dev/null | grep -qx 1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$$ready" != true ]; then
+            echo 'PostgreSQL principal indisponivel; Traccar nao iniciado.' >&2
+            exit 31
+          fi
+          psql --no-password -X -q -v ON_ERROR_STOP=1 -v role_password="$$TRACCAR_DATABASE_PASSWORD" -h "$$PRIMARY_POSTGRES_HOST" -U "$$POSTGRES_USERNAME" -d postgres <<'SQL'
+        SELECT format('CREATE ROLE traccar LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', :'role_password')
+        WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'traccar') \gexec
+        SELECT 'CREATE DATABASE traccar OWNER traccar'
+        WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'traccar') \gexec
+        -- An existing Traccar role belongs to its owner: do not change its
+        -- password or privileges automatically. Verify connectivity below.
+        SQL
+          unset PGPASSWORD
+          PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -X -qAt -h "$$PRIMARY_POSTGRES_HOST" -U traccar -d traccar -c 'SELECT 1' | grep -qx 1
+        elif [ "$$mode" = dedicated ]; then
+          ready=false
+          for attempt in $$(seq 1 90); do
+            if PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -X -qAt -h "$$LEGACY_POSTGRES_HOST" -U traccar -d traccar -c 'SELECT 1' 2>/dev/null | grep -qx 1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$$ready" != true ]; then
+            echo 'Banco Traccar legado indisponivel; volume e dados preservados.' >&2
+            exit 32
+          fi
+        else
+          echo 'TRACCAR_DATABASE_MODE invalido: use shared ou dedicated.' >&2
+          exit 33
+        fi
+        echo 'Banco Traccar verificado.'
+    environment:
+      TRACCAR_DATABASE_MODE: ${TRACCAR_DATABASE_MODE:-dedicated}
+      TRACCAR_DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_USERNAME: ${POSTGRES_USERNAME:-argws_connect}
+      PRIMARY_POSTGRES_HOST: postgres-argws-connect-canary
+      LEGACY_POSTGRES_HOST: traccar-postgres-argws-connect-canary
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp"]
+    networks: [argws-connect-canary-net]
+    logging:
+      driver: json-file
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: "${DOCKER_LOG_MAX_FILE:-5}"
+  # END OPTIONAL TRACCAR
+
+  # BEGIN COMPOSE VOLUME INIT
+  volume-init-argws-connect-canary:
+    container_name: volume-init-argws-connect-canary
+    profiles: ["kafka", "extended"]
+    image: ghcr.io/wkarts/argws-connect-node:22-bookworm-slim
+    pull_policy: always
+    restart: unless-stopped
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        prepare_directory() {
+          path="$$1"
+          owner="$$2"
+          label="$$3"
+          mkdir -p "$$path"
+          if [ -n "$$(ls -A "$$path")" ]; then
+            actual="$$(stat -c '%u:%g' "$$path")"
+            [ "$$actual" = "$$owner" ] || {
+              echo "$$label contem dados e pertence a $$actual; esperado $$owner. Nenhum dado foi alterado." >&2
+              exit 23
+            }
+            echo "$$label preservado"
+            return
+          fi
+          chown --no-dereference "$$owner" "$$path"
+          chmod u+rwx "$$path"
+          echo "$$label preparado"
+        }
+        prepare_directory /prepared/zookeeper-data 1000:1000 zookeeper-data
+        prepare_directory /prepared/zookeeper-log 1000:1000 zookeeper-log
+        prepare_directory /prepared/kafka 1000:1000 kafka
+        touch /tmp/volume-init-ready
+        exec tail -f /dev/null
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/volume-init-ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    volumes:
+      - ${ARGWS_CONNECT_ZOOKEEPER_DATA_PATH:-./volumes/zookeeper/data}:/prepared/zookeeper-data
+      - ${ARGWS_CONNECT_ZOOKEEPER_LOG_PATH:-./volumes/zookeeper/log}:/prepared/zookeeper-log
+      - ${ARGWS_CONNECT_KAFKA_DATA_PATH:-./volumes/kafka}:/prepared/kafka
+    networks: [argws-connect-canary-net]
+  # END COMPOSE VOLUME INIT
+
+  # BEGIN COMPOSE MYSQL VOLUME INIT
+  mysql-volume-init-argws-connect-canary:
+    container_name: mysql-volume-init-argws-connect-canary
+    profiles: ["mysql"]
+    image: ghcr.io/wkarts/argws-connect-node:22-bookworm-slim
+    pull_policy: always
+    restart: unless-stopped
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mkdir -p /prepared/mysql
+        # Percona 8.0 runs as uid 1001. Ownership repair changes metadata only;
+        # it never removes or initializes files in an existing data directory.
+        chown --no-dereference --recursive 1001:0 /prepared/mysql
+        chmod u+rwx /prepared/mysql
+        touch /tmp/mysql-volume-init-ready
+        exec tail -f /dev/null
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/mysql-volume-init-ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    volumes:
+      - ${ARGWS_CONNECT_MYSQL_DATA_PATH:-./volumes/mysql}:/prepared/mysql
+    networks: [argws-connect-canary-net]
+  # END COMPOSE MYSQL VOLUME INIT
+
+networks:
+  argws-connect-canary-net:
+    name: ${ARGWS_CONNECT_NETWORK_NAME:-argws-connect-canary-net}
+    driver: bridge
