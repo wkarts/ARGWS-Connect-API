@@ -85,6 +85,7 @@ export type OptionalServiceListing = {
   usageCount: number;
   version: number;
   manageable: boolean;
+  canSchedule: boolean;
   status: 'active' | 'inactive' | 'degraded' | 'unmanaged';
   healthy: boolean | null;
   components: AgentServiceState['components'];
@@ -297,7 +298,7 @@ export class ManagerOptionalServicesService {
         } else {
           const active = id === 'pusher' ? this.events.pusher.status : this.events.sqs.status;
           actual = {
-            service: 'nats',
+            service: id,
             active,
             healthy: true,
             components: [{ name: id, state: active ? 'running' : 'stopped', health: null }],
@@ -326,6 +327,7 @@ export class ManagerOptionalServicesService {
           usageCount,
           version: policy?.version || 1,
           manageable,
+          canSchedule: enabled && !(id === 'traccar' && process.env.TRACCAR_MODE === 'external'),
           status: !actual ? 'unmanaged' : !actual.active ? 'inactive' : actual.healthy ? 'active' : 'degraded',
           healthy: actual?.healthy ?? null,
           components: actual?.components || [],
