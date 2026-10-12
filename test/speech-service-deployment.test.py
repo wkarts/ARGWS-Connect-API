@@ -78,6 +78,18 @@ class SpeechDeploymentTests(unittest.TestCase):
    for service in actual['services'].values():
     if 'environment' in service:
      service['environment']={k:v for k,v in service['environment'].items() if not k.startswith(('SPEECH_','TRANSCRIPTION_','DICTATION_','MANAGER_FEATURE_TRANSCRIPTION'))}
+   if name == 'deploy/canonical/compose.yaml':
+    # Canonical's two published image references were intentionally advanced
+    # from a pruned GHCR tag. Keep the frozen infrastructure baseline unchanged.
+    for env_key, package in (
+     ('ARGWS_CONNECT_API_IMAGE', 'argws-connect-api'),
+     ('ARGWS_CONNECT_DOCS_IMAGE', 'argws-connect-docs'),
+    ):
+     current=f'${{{env_key}:-ghcr.io/wkarts/{package}:1.5.1}}'
+     original=f'${{{env_key}:-ghcr.io/wkarts/{package}:1.3.0}}'
+     matches=[service for service in actual['services'].values() if service.get('image') == current]
+     self.assertEqual(len(matches),1,f'{name}: pinned image {package} missing or duplicated')
+     matches[0]['image']=original
    digest=hashlib.sha256(json.dumps(actual,sort_keys=True,ensure_ascii=True).encode()).hexdigest()
    self.assertEqual(digest,expected,name)
  def test_fersoft_generator_is_reproducible(self):
