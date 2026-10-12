@@ -89,7 +89,9 @@ class TraccarDeployment(unittest.TestCase):
   self.assertNotIn('volumes',setup)
   self.assertTrue(setup['read_only'])
   command=setup['command'];command=command[0] if isinstance(command,list) else command
-  self.assertIn('CREATE ROLE traccar LOGIN PASSWORD',command)
+  self.assertIn('CREATE ROLE traccar LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD',command)
+  self.assertIn('do not change its',command)
+  self.assertNotIn('ALTER ROLE traccar',command)
   self.assertIn('CREATE DATABASE traccar OWNER traccar',command)
   self.assertIn('PRIMARY_POSTGRES_HOST',command)
   self.assertIn('LEGACY_POSTGRES_HOST',command)
