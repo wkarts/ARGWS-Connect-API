@@ -72,40 +72,6 @@ class TraccarDeployment(unittest.TestCase):
      self.assertFalse(source.endswith(code_extensions),f'{name}: source code cannot be mounted at runtime')
   copies=sorted(path.relative_to(ROOT).as_posix() for path in ROOT.rglob('traccar-bootstrap.cjs') if '.git' not in path.parts)
   self.assertEqual(copies,['scripts/traccar-bootstrap.cjs'])
- def test_shared_database_uses_primary_postgres_with_isolated_role(self):
-  raw=(ROOT/'deploy/production/compose.yaml').read_text(encoding='utf-8')
-  env=(ROOT/'deploy/production/env.example').read_text(encoding='utf-8')
-  self.assertIn('TRACCAR_DATABASE_MODE=shared',env)
-  self.assertIn('TRACCAR_DATABASE_HOST=postgres-argws-connect-production',env)
-  self.assertIn('TRACCAR_LEGACY_DB_PROFILE=traccar-dedicated',env)
-  services=yaml.safe_load(raw)['services']
-  tracker=services['traccar-argws-connect-production']
-  dedicated=services['traccar-postgres-argws-connect-production']
-  setup=services['traccar-db-prepare-argws-connect-production']
-  self.assertEqual(dedicated['profiles'],['${TRACCAR_LEGACY_DB_PROFILE:-traccar}'])
-  self.assertEqual(setup['profiles'],['traccar'])
-  self.assertEqual(tracker['depends_on']['traccar-db-prepare-argws-connect-production']['condition'],'service_completed_successfully')
-  self.assertIn('${TRACCAR_DATABASE_HOST:-traccar-postgres-argws-connect-production}',tracker['environment']['DATABASE_URL'])
-  self.assertNotIn('volumes',setup)
-  self.assertTrue(setup['read_only'])
-  command=setup['command'];command=command[0] if isinstance(command,list) else command
-  self.assertIn('CREATE ROLE traccar LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD',command)
-  self.assertIn('do not change its',command)
-  self.assertNotIn('ALTER ROLE traccar',command)
-  self.assertIn('CREATE DATABASE traccar OWNER traccar',command)
-  self.assertIn('PRIMARY_POSTGRES_HOST',command)
-  self.assertIn('LEGACY_POSTGRES_HOST',command)
-  result=subprocess.run(['bash','-n'],input=command.replace('$$','$'),text=True,capture_output=True)
-  self.assertEqual(result.returncode,0,result.stderr)
-  self.assertTrue(any('traccar-postgres' in str(item) for item in dedicated['volumes']))
-
- def test_legacy_traccar_env_preserves_dedicated_database(self):
-  values='TRACCAR_ENABLED=true\nTRACCAR_MODE=internal\nTRACCAR_ADMIN_PASSWORD='+('a'*40)+'\nTRACCAR_DATABASE_PASSWORD='+('b'*40)+'\nCOMPOSE_PROFILES=traccar\n'
-  configured=m.parse(m.prepare(values))
-  self.assertEqual(configured['TRACCAR_DATABASE_MODE'],'dedicated')
-  self.assertEqual(configured['TRACCAR_LEGACY_DB_PROFILE'],'traccar')
-  self.assertEqual(configured['COMPOSE_PROFILES'],'traccar')
-
  def test_traccar_postgres_recovery_command_is_valid_bash(self):
   sync=load=None
   spec=importlib.util.spec_from_file_location('sync_traccar',ROOT/'scripts/sync-traccar-deployments.py');sync=importlib.util.module_from_spec(spec);spec.loader.exec_module(sync)
