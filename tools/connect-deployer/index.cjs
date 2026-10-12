@@ -73,6 +73,8 @@ Uso:
   argws-connect-deployer plan --flavor develop --modules operations,traccar,transcription
   argws-connect-deployer generate --flavor develop --modules operations,traccar,transcription --output ./stack
   argws-connect-deployer validate --directory ./stack
+  argws-connect-deployer inspect --import-dir ./stack-antiga
+  argws-connect-deployer generate --import-dir ./stack-antiga --modules operations,traccar,transcription --output ./stack-revisada
 
 Opcoes:
   --flavor <nome>              develop, canary, homologation, production, canonical, dockge ou cloudpanel
@@ -333,8 +335,8 @@ function build(options) {
       ? (options.fromEnv && values.has(key) ? values.get(key) : 'true')
       : 'false';
   }
-  // A single native service owns both modes; remove obsolete executor settings.
-  for (const key of ["SPEECH_WORKER_MODE", "SPEECH_WORKER_CONCURRENCY", "TRANSCRIPTION_WORKER_CONCURRENCY", "SPEECH_TRANSCRIPTION_REPLICAS", "SPEECH_DICTATION_REPLICAS", "DICTATION_WORKER_CONCURRENCY", "ARGWS_CONNECT_TRANSCRIPTION_WORKER_IMAGE", "SPEECH_WORKER_MEMORY", "SPEECH_WORKER_CPUS", "TRANSCRIPTION_WORKER_MEMORY", "TRANSCRIPTION_WORKER_CPUS", "TRANSCRIPTION_WORKER_TMPFS_SIZE", "SPEECH_SYNC_MODEL_CACHE", "TRANSCRIPTION_MODEL_STORAGE_PREFIX", "TRANSCRIPTION_MODEL_CACHE_DIR"]) values.delete(key);
+  // Keep old, unused speech tunables in imported configurations for rollback.
+  if (!base.imported) for (const key of ["SPEECH_WORKER_MODE", "SPEECH_WORKER_CONCURRENCY", "TRANSCRIPTION_WORKER_CONCURRENCY", "SPEECH_TRANSCRIPTION_REPLICAS", "SPEECH_DICTATION_REPLICAS", "DICTATION_WORKER_CONCURRENCY", "ARGWS_CONNECT_TRANSCRIPTION_WORKER_IMAGE", "SPEECH_WORKER_MEMORY", "SPEECH_WORKER_CPUS", "TRANSCRIPTION_WORKER_MEMORY", "TRANSCRIPTION_WORKER_CPUS", "TRANSCRIPTION_WORKER_TMPFS_SIZE", "SPEECH_SYNC_MODEL_CACHE", "TRANSCRIPTION_MODEL_STORAGE_PREFIX", "TRANSCRIPTION_MODEL_CACHE_DIR"]) values.delete(key);
   // The runtime derives a private bucket from this installation's media bucket.
   updates.SPEECH_S3_BUCKET_NAME = values.get('SPEECH_S3_BUCKET_NAME') || '';
 
@@ -415,8 +417,8 @@ function build(options) {
     fail('modo token exige um TRACCAR_TOKEN valido');
   }
   const retiredSpeechKeys = new Set(["SPEECH_WORKER_MODE", "SPEECH_WORKER_CONCURRENCY", "TRANSCRIPTION_WORKER_CONCURRENCY", "SPEECH_TRANSCRIPTION_REPLICAS", "SPEECH_DICTATION_REPLICAS", "DICTATION_WORKER_CONCURRENCY", "ARGWS_CONNECT_TRANSCRIPTION_WORKER_IMAGE", "SPEECH_WORKER_MEMORY", "SPEECH_WORKER_CPUS", "TRANSCRIPTION_WORKER_MEMORY", "TRANSCRIPTION_WORKER_CPUS", "TRANSCRIPTION_WORKER_TMPFS_SIZE", "SPEECH_SYNC_MODEL_CACHE", "TRANSCRIPTION_MODEL_STORAGE_PREFIX", "TRANSCRIPTION_MODEL_CACHE_DIR"]);
-  for (const key of retiredSpeechKeys) values.delete(key);
-  const cleanBaseEnv = base.env.split('\n').filter((line) => !retiredSpeechKeys.has(line.trim().split('=', 1)[0])).join('\n');
+  if (!base.imported) for (const key of retiredSpeechKeys) values.delete(key);
+  const cleanBaseEnv = base.imported ? base.env : base.env.split('\n').filter((line) => !retiredSpeechKeys.has(line.trim().split('=', 1)[0])).join('\n');
   const finalEnv = compactNewEnv(setEnv(cleanBaseEnv, Object.fromEntries(values)), options);
   const deployedCompose = base.compose;
   const report = validate({ compose: deployedCompose, env: finalEnv, modules, flavor: base.flavor });
@@ -449,6 +451,16 @@ function validate({ compose, env, modules = [], flavor = 'unknown' }) {
     errors.push('TRACCAR_TOKEN nao pode reutilizar AUTHENTICATION_API_KEY');
   }
   if (modules.includes('traccar') && !/traccar[-:]|traccar\b/i.test(compose)) errors.push('compose nao contem o servico Traccar');
+  // An older imported manifest may not have a service that the operator selected.
+  // Never claim a runtime is enabled solely because a .env flag was changed.
+  if (modules.includes('transcription') && !/^  transcription-service(?:[-:]|\s)/m.test(compose))
+    errors.push('Compose sem transcription-service: inclua o servico antes de habilitar a transcricao');
+  if (modules.includes('kafka') && (!/^  kafka(?:[-:]|\s)/m.test(compose) || !/^  zookeeper(?:[-:]|\s)/m.test(compose)))
+    errors.push('Compose sem Kafka/ZooKeeper: recurso indisponivel nesta variante');
+  if (modules.includes('nats') && !/^  nats(?:[-:]|\s)/m.test(compose))
+    errors.push('Compose sem NATS: recurso indisponivel nesta variante');
+  if (modules.includes('mysql') && !/^  mysql(?:[-:]|\s)/m.test(compose))
+    errors.push('Compose sem MySQL: recurso indisponivel nesta variante');
   if (!hasComposeServices(compose)) errors.push('compose.yaml nao contem services');
   if (!hasComposeEnvFile(compose)) errors.push('compose.yaml nao referencia .env');
   if (errors.length) fail(`validacao falhou para ${flavor}:\n- ${errors.join('\n- ')}`);
@@ -480,6 +492,37 @@ function plan(result) {
   };
 }
 
+function inspectInstallation(options) {
+  const base = loadBase(options);
+  if (!base.imported) fail('inspect exige --import-dir ou --from-env/--from-compose');
+  const env = parseEnv(base.env);
+  const modules = parseModules([
+    env.get('COMPOSE_PROFILES') || '',
+    env.get('PUSHER_ENABLED') === 'true' ? 'pusher' : '',
+    env.get('SQS_ENABLED') === 'true' ? 'sqs' : '',
+  ].filter(Boolean).join(','));
+  const details = {
+    detectedFlavor: base.flavor,
+    project: env.get('COMPOSE_PROJECT_NAME') || null,
+    databaseProvider: env.get('DATABASE_PROVIDER') || 'postgresql',
+    publicUrl: env.get('SERVER_URL') || null,
+    modules,
+    profiles: composeProfiles(modules),
+    services: (base.compose.match(/^  [a-z][\w.-]*:/gm) || []).map(line => line.trim().slice(0,-1)),
+    reusableSecrets: SECRET_KEYS.filter(key => !isPlaceholder(env.get(key))).length,
+    generatedFiles: ['compose.yaml', '.env'],
+    requiresSSH: false,
+  };
+  if (options.json) console.log(JSON.stringify(details,null,2));
+  else {
+    console.log('Instalacao: ' + details.detectedFlavor + ' / ' + (details.project || 'sem projeto'));
+    console.log('Banco: ' + details.databaseProvider + ' | Modulos: ' + details.modules.join(', '));
+    console.log('Credenciais reutilizaveis: ' + details.reusableSecrets);
+    console.log('Arquivos: compose.yaml + .env; acesso remoto: desnecessario');
+  }
+  return details;
+}
+
 function printPlan(result, json) {
   const value = plan(result);
   if (json) return console.log(JSON.stringify(value, null, 2));
@@ -505,9 +548,26 @@ function generate(result, options) {
   const directory = path.resolve(options.output);
   ensureSafeOutput(directory, Boolean(options.force));
   fs.mkdirSync(directory, { recursive: true });
-  fs.writeFileSync(path.join(directory, 'compose.yaml'), result.compose, 'utf8');
-  fs.writeFileSync(path.join(directory, '.env'), result.env, { encoding: 'utf8', mode: 0o600 });
-  try { fs.chmodSync(path.join(directory, '.env'), 0o600); } catch {}
+  // Stage both outputs in the same filesystem. Restore the original bytes
+  // after any write/rename error, leaving no extra files in the package.
+  const targets = [[path.join(directory,'compose.yaml'), result.compose],
+                   [path.join(directory,'.env'), result.env]];
+  const backups = targets.map(([file]) => fs.existsSync(file) ? fs.readFileSync(file) : null);
+  const temp = targets.map(([file]) => file + '.pending-' + crypto.randomBytes(8).toString('hex'));
+  try {
+    temp.forEach((file,index) => fs.writeFileSync(file,targets[index][1],
+      {encoding:'utf8',mode:index===1?0o600:0o644,flag:'wx'}));
+    temp.forEach((file,index) => fs.renameSync(file,targets[index][0]));
+    try { fs.chmodSync(targets[1][0],0o600); } catch {}
+  } catch (error) {
+    targets.forEach(([file],index) => {
+      if (backups[index]!==null) fs.writeFileSync(file,backups[index]);
+      else if (fs.existsSync(file)) fs.unlinkSync(file);
+    });
+    throw error;
+  } finally {
+    temp.forEach(file => { if (fs.existsSync(file)) fs.unlinkSync(file); });
+  }
   console.log(`Deploy preparado em ${directory}`);
   console.log('Arquivos gerados: compose.yaml, .env');
 }
@@ -531,6 +591,7 @@ function main(argv) {
     return;
   }
   if (options.command === 'validate') return validateDirectory(options);
+  if (options.command === 'inspect') return inspectInstallation(options);
   const result = build(options);
   if (options.command === 'plan') return printPlan(result, options.json);
   if (options.command === 'generate') {
@@ -557,5 +618,7 @@ module.exports = {
   setEnv,
   hasComposeEnvFile,
   hasComposeServices,
+  inspectInstallation,
+  detectFlavor,
   validate,
 };
