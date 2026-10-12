@@ -15,7 +15,7 @@ test('seleciona modulos sem ativar extended acidentalmente', () => {
     sets: [],
   });
   const env = parseEnv(result.env);
-  assert.equal(env.get('COMPOSE_PROFILES'), 'operations,mysql,traccar');
+  assert.equal(env.get('COMPOSE_PROFILES'), 'operations,traccar');
   assert.equal(env.get('SPEECH_ENABLED'), 'false');
   assert.equal(env.get('MANAGER_FEATURE_TRANSCRIPTION'), 'false');
   assert.equal(env.get('TRACCAR_ENABLED'), 'true');
@@ -28,14 +28,14 @@ test('seleciona modulos sem ativar extended acidentalmente', () => {
 
 test('speech is opt-in in production and enabled when explicitly selected', () => {
   const standard = parseEnv(build({ flavor: 'production', sets: [] }).env);
-  assert.equal(standard.get('COMPOSE_PROFILES'), 'operations,mysql');
+  assert.equal(standard.get('COMPOSE_PROFILES'), 'operations');
   assert.equal(standard.get('SPEECH_ENABLED'), 'false');
   assert.equal(standard.get('TRANSCRIPTION_ENABLED'), 'false');
   assert.equal(standard.get('DICTATION_ENABLED'), 'false');
   assert.equal(standard.has('SPEECH_WORKER_MODE'), false);
   assert.equal(standard.has('SPEECH_TRANSCRIPTION_REPLICAS'), false);
   const selected = parseEnv(build({ flavor: 'canonical', modules: 'transcription', sets: [] }).env);
-  assert.equal(selected.get('COMPOSE_PROFILES'), 'mysql,transcription');
+  assert.equal(selected.get('COMPOSE_PROFILES'), 'transcription');
   assert.equal(selected.get('SPEECH_ENABLED'), 'true');
   assert.equal(selected.get('TRANSCRIPTION_ENABLED'), 'true');
   assert.equal(selected.get('DICTATION_ENABLED'), 'true');
@@ -75,15 +75,15 @@ test('imported speech flags remain unchanged while old replica counts are reconc
 });
 
 test('extended seleciona NATS e Kafka', () => {
-  assert.deepEqual(parseModules('extended'), ['mysql', 'nats', 'kafka', 'extended']);
+  assert.deepEqual(parseModules('extended'), ['nats', 'kafka', 'extended']);
   const result = build({ flavor: 'production', modules: 'extended', sets: [] });
-  assert.equal(parseEnv(result.env).get('COMPOSE_PROFILES'), 'mysql,nats,kafka,extended');
+  assert.equal(parseEnv(result.env).get('COMPOSE_PROFILES'), 'nats,kafka,extended');
 });
 
 test('runtime controller is a Compose profile and deployer generates only compose.yaml plus .env', () => {
   const result = build({ flavor: 'develop', modules: 'operations,control', sets: [], output: '/tmp/connect-service-control' });
   const env = parseEnv(result.env);
-  assert.equal(env.get('COMPOSE_PROFILES'), 'operations,mysql,control');
+  assert.equal(env.get('COMPOSE_PROFILES'), 'operations,control');
   assert.equal(env.get('MYSQL_SERVICE_ENABLED'), 'true');
   assert.ok(env.get('SERVICE_CONTROL_TOKEN').length >= 32);
   assert.match(result.compose, /service-control-argws-connect-develop:/);
