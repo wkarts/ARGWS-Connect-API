@@ -34,6 +34,13 @@ local onde se encontram o `compose.yaml` (ou variante de Compose usada pela
 stack) e o `.env`. O mesmo caminho é montado dentro do container para que
 os volumes relativos sejam resolvidos corretamente pelo Docker do host.
 
+No Deployer para Windows, marque **Controle Docker** e preencha o novo campo
+**Pasta no host Linux** com o caminho absoluto de implantação na VPS.
+O aplicativo Win32 gera apenas os dois arquivos, sem tentar instalar
+agentes ou executar comandos remotos. Quando utilizar o gerador de linha
+de comando no próprio Linux, o caminho de saída absoluto pode ser
+resolvido automaticamente.
+
 Use o token aleatório fornecido pelo Deployer ou gere um segredo de alta
 entropia; não reutilize a chave pública da API, credenciais WhatsApp ou
 o token do Manager. O token nunca é devolvido ao navegador.
