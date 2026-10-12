@@ -515,7 +515,7 @@ fn build(options: &Options) -> Result<BuildResult, String> {
     }
     // Only the optional native service is emitted; discard old executor tuning.
     let obsolete = ["SPEECH_WORKER_MODE", "SPEECH_WORKER_CONCURRENCY", "TRANSCRIPTION_WORKER_CONCURRENCY", "SPEECH_TRANSCRIPTION_REPLICAS", "SPEECH_DICTATION_REPLICAS", "DICTATION_WORKER_CONCURRENCY", "ARGWS_CONNECT_TRANSCRIPTION_WORKER_IMAGE", "SPEECH_WORKER_MEMORY", "SPEECH_WORKER_CPUS", "TRANSCRIPTION_WORKER_MEMORY", "TRANSCRIPTION_WORKER_CPUS", "TRANSCRIPTION_WORKER_TMPFS_SIZE", "SPEECH_SYNC_MODEL_CACHE", "TRANSCRIPTION_MODEL_STORAGE_PREFIX", "TRANSCRIPTION_MODEL_CACHE_DIR"];
-    if !imported { values.entries.retain(|(key, _)| !obsolete.contains(&key.as_str())); }
+    if !imported { values.entries.retain(|(key, _)| !obsolete.contains(&key.as_str()) || options.sets.iter().any(|set| set.starts_with(&format!("{key}=")))); }
     // Preserve a custom private bucket; empty delegates to the runtime default.
     let speech_bucket = values.get("SPEECH_S3_BUCKET_NAME");
     values.set("SPEECH_S3_BUCKET_NAME", speech_bucket);
@@ -650,7 +650,7 @@ fn build(options: &Options) -> Result<BuildResult, String> {
         return Err("TRACCAR_TOKEN nao pode reutilizar AUTHENTICATION_API_KEY; sao credenciais diferentes".to_string());
     }
 
-    if !imported { values.entries.retain(|(key, _)| !obsolete.contains(&key.as_str())); }
+    if !imported { values.entries.retain(|(key, _)| !obsolete.contains(&key.as_str()) || options.sets.iter().any(|set| set.starts_with(&format!("{key}=")))); }
     let mut clean_env = if imported {
         env_text.clone()
     } else {
