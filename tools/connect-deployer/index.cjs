@@ -239,40 +239,83 @@ function composeProfiles(modules) {
 
 // New stacks are configured by Manager; installed --from-env stacks retain
 // all historical keys and explicit --set flags without rewriting their state.
-function compactManagerBootstrapEnv(env, options) {
-  if (options.fromEnv) return env;
-  const keys = new Set([
+// New templates can omit false flags. Imported installations retain every
+// existing line and secret unless the operator explicitly changes a module.
+function compactNewEnv(env, options) {
+  if (options.fromEnv || options.importDir) return env;
+  const optionalFalseFlags = new Set([
     'PUSHER_ENABLED', 'SQS_ENABLED', 'NATS_ENABLED', 'KAFKA_ENABLED',
-    'TRACCAR_ENABLED', 'TRACCAR_MODE', 'TRANSCRIPTION_ENABLED',
-    'SPEECH_ENABLED', 'DICTATION_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION',
-    'MYSQL_SERVICE_ENABLED', 'SERVICE_CONTROL_URL', 'SERVICE_CONTROL_IMAGE',
-    'SERVICE_CONTROL_STACK_HOST_PATH', 'SERVICE_CONTROL_TOKEN',
+    'MYSQL_SERVICE_ENABLED', 'KAFKA_AUTO_CREATE_TOPICS',
   ]);
-  const explicit = new Set((options.sets || []).map((value) => value.split('=', 1)[0]));
-  const profiles = parseModules(options.modules === undefined ? parseEnv(env).get('COMPOSE_PROFILES') : options.modules);
+  const legacyControllerPrefix = /^SERVICE_CONTROL_/;
+  const explicit = new Set((options.sets || []).map((line) => line.split('=')[0]));
   return env.split('\n').filter((line) => {
-    const match = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
-    if (!match || !keys.has(match[1]) || explicit.has(match[1])) return true;
-    const [_, key, value] = match;
-    if (key.startsWith('SERVICE_CONTROL_')) return profiles.includes('control');
-    return value !== 'false' && value !== 'disabled';
+    const pair = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
+    if (!pair || explicit.has(pair[1])) return true;
+    if (legacyControllerPrefix.test(pair[1])) return false;
+    return !(optionalFalseFlags.has(pair[1]) && pair[2] === 'false');
   }).join('\n');
 }
 
-function loadBase(options) {
-  const flavor = options.flavor || 'develop';
-  const selected = FLAVORS[flavor];
-  if (!selected) fail(`flavor desconhecido: ${flavor}. Opcoes: ${Object.keys(FLAVORS).join(', ')}`);
+function findImportedCompose(directory) {
+  const names = ['compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml'];
+  const found = names.filter((name) => fs.existsSync(path.join(directory, name)));
+  if (found.length !== 1) fail('a pasta deve conter exatamente um arquivo Compose reconhecido');
+  return path.join(directory, found[0]);
+}
 
-  const compose = loadTemplate(selected.compose);
-  const env = options.fromEnv ? readText(path.resolve(options.fromEnv)) : loadTemplate(selected.env);
-  return { flavor, selected, compose, env };
+function detectFlavor(env) {
+  const values = parseEnv(env);
+  const project = String(values.get('COMPOSE_PROJECT_NAME') || '').toLowerCase();
+  const url = String(values.get('SERVER_URL') || '').toLowerCase();
+  const image = String(values.get('ARGWS_CONNECT_API_IMAGE') || '');
+  if (project.includes('canary') || url.includes('canary.')) return 'canary';
+  if (project.includes('homolog')) return 'homologation';
+  if (project.includes('canonical') || /^ghcr\.io\/.*:\d+\.\d+\.\d+/.test(image)) return 'canonical';
+  if (project.includes('develop') || url.includes('d.api.connect.')) return 'develop';
+  if (project.includes('production') || project.includes('fersoft') || url.includes('api.connect.')) return 'production';
+  return null;
+}
+
+function stripRetiredController(compose) {
+  // Only the service created in PR #244 is removed from an imported manifest.
+  // Never touch adjacent services or their volumes.
+  const match = /^  service-control(?:-[a-z0-9_-]+)?:\s*$/m.exec(compose);
+  if (!match) return compose;
+  const tail = compose.slice(match.index + match[0].length);
+  const boundary = /^(?:  [a-z][a-z0-9_.-]*:|[a-z][a-z0-9_.-]*:)\s*$/gm.exec(tail);
+  const end = boundary ? match.index + match[0].length + boundary.index : compose.length;
+  return (compose.slice(0,match.index)+compose.slice(end))
+    .replace(/^      (?:- )?SERVICE_CONTROL_(?:URL|TOKEN)[:=][^\n]*\n/gm,'');
+}
+
+function loadBase(options) {
+  const importedDir = options.importDir ? path.resolve(options.importDir) : '';
+  const originalEnv = options.fromEnv || (importedDir ? path.join(importedDir, '.env') : '');
+  const originalCompose = options.fromCompose || (importedDir ? findImportedCompose(importedDir) : '');
+  if (originalCompose && !originalEnv) fail('importação do Compose exige --from-env ou --import-dir');
+  const env = originalEnv ? readText(path.resolve(originalEnv)) : null;
+  const flavor = options.flavor || (env && detectFlavor(env)) || (env ? null : 'develop');
+  if (!flavor) fail('não foi possível identificar o tipo de instalação; informe --flavor sem alterar nomes ou segredos');
+  const selected = FLAVORS[flavor];
+  if (!selected) fail('tipo de instalação desconhecido: ' + flavor);
+  return {
+    flavor, selected,
+    compose: originalCompose ? stripRetiredController(readText(path.resolve(originalCompose))) : loadTemplate(selected.compose),
+    env: env ?? loadTemplate(selected.env),
+    imported: Boolean(originalEnv || originalCompose),
+  };
 }
 
 function build(options) {
   const base = loadBase(options);
   const values = parseEnv(base.env);
-  const modules = parseModules(options.modules === undefined ? values.get('COMPOSE_PROFILES') : options.modules);
+  const configured = [
+    values.get('COMPOSE_PROFILES') || '',
+    values.get('PUSHER_ENABLED') === 'true' ? 'pusher' : '',
+    values.get('SQS_ENABLED') === 'true' ? 'sqs' : '',
+  ].filter(Boolean).join(',');
+  const modules = parseModules(options.modules === undefined ? configured : options.modules);
   const generated = new Set();
   const updates = {};
 
@@ -281,6 +324,8 @@ function build(options) {
   updates.NATS_ENABLED = modules.includes('nats') ? 'true' : 'false';
   updates.KAFKA_ENABLED = modules.includes('kafka') ? 'true' : 'false';
   updates.MYSQL_SERVICE_ENABLED = modules.includes('mysql') ? 'true' : 'false';
+  updates.PUSHER_ENABLED = modules.includes('pusher') ? 'true' : 'false';
+  updates.SQS_ENABLED = modules.includes('sqs') ? 'true' : 'false';
   updates.TRACCAR_ENABLED = modules.includes('traccar') ? 'true' : 'false';
   updates.TRACCAR_MODE = modules.includes('traccar') ? 'internal' : 'disabled';
   for (const key of ['TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION', 'DICTATION_ENABLED']) {
@@ -305,15 +350,10 @@ function build(options) {
 
   for (const key of SECRET_KEYS) {
     if (key === 'OPERATIONS_INTERNAL_TOKEN' && !modules.includes('operations')) continue;
-    if (key === 'SERVICE_CONTROL_TOKEN' && !modules.includes('control')) continue;
     if (isPlaceholder(envValue(values, key)) && (key !== 'TRACCAR_ADMIN_PASSWORD' && key !== 'TRACCAR_DATABASE_PASSWORD')) {
       values.set(key, secret());
       generated.add(key);
     }
-  }
-
-  if (modules.includes('control') && options.output && process.platform === 'linux' && !envValue(values, 'SERVICE_CONTROL_STACK_HOST_PATH')) {
-    updates.SERVICE_CONTROL_STACK_HOST_PATH = path.resolve(options.output);
   }
 
   if (!options.fromEnv) {
@@ -331,7 +371,7 @@ function build(options) {
     }
   }
 
-  const traccarAuth = options.traccarAuth || 'credentials';
+  const traccarAuth = options.traccarAuth || ((base.imported && envValue(values, 'TRACCAR_TOKEN')) ? 'token' : 'credentials');
   if (!['credentials', 'token'].includes(traccarAuth)) fail('--traccar-auth deve ser credentials ou token');
   if (modules.includes('traccar')) {
     if (isPlaceholder(envValue(values, 'TRACCAR_ADMIN_PASSWORD'))) {
@@ -352,9 +392,7 @@ function build(options) {
       }
       updates.TRACCAR_TOKEN = token;
     }
-  } else {
-    updates.TRACCAR_TOKEN = '';
-  }
+  } // Disabled Traccar retains its existing token/credentials for future reuse.
 
   updateUriPassword(values, 'DATABASE_CONNECTION_URI', 'CHANGE_ME_POSTGRES_PASSWORD', envValue(values, 'POSTGRES_PASSWORD'));
   updateUriPassword(values, 'CACHE_REDIS_URI', 'CHANGE_ME_REDIS_PASSWORD', envValue(values, 'REDIS_PASSWORD'));
@@ -379,14 +417,8 @@ function build(options) {
   const retiredSpeechKeys = new Set(["SPEECH_WORKER_MODE", "SPEECH_WORKER_CONCURRENCY", "TRANSCRIPTION_WORKER_CONCURRENCY", "SPEECH_TRANSCRIPTION_REPLICAS", "SPEECH_DICTATION_REPLICAS", "DICTATION_WORKER_CONCURRENCY", "ARGWS_CONNECT_TRANSCRIPTION_WORKER_IMAGE", "SPEECH_WORKER_MEMORY", "SPEECH_WORKER_CPUS", "TRANSCRIPTION_WORKER_MEMORY", "TRANSCRIPTION_WORKER_CPUS", "TRANSCRIPTION_WORKER_TMPFS_SIZE", "SPEECH_SYNC_MODEL_CACHE", "TRANSCRIPTION_MODEL_STORAGE_PREFIX", "TRANSCRIPTION_MODEL_CACHE_DIR"]);
   for (const key of retiredSpeechKeys) values.delete(key);
   const cleanBaseEnv = base.env.split('\n').filter((line) => !retiredSpeechKeys.has(line.trim().split('=', 1)[0])).join('\n');
-  const finalEnv = compactManagerBootstrapEnv(setEnv(cleanBaseEnv, Object.fromEntries(values)), options);
-  // The Deployer always emits compose.yaml even when its source flavor uses
-  // docker-compose.yml. The private controller must inspect the generated
-  // filename, never assume the source repository filename is deployed.
-  const deployedCompose = base.compose
-    .replace('SERVICE_CONTROL_COMPOSE_FILE: docker-compose.yml', 'SERVICE_CONTROL_COMPOSE_FILE: compose.yaml')
-    .replace('SERVICE_CONTROL_COMPOSE_FILE: docker-compose.dev.yaml', 'SERVICE_CONTROL_COMPOSE_FILE: compose.yaml')
-    .replace('SERVICE_CONTROL_COMPOSE_FILE: docker-compose.yaml', 'SERVICE_CONTROL_COMPOSE_FILE: compose.yaml');
+  const finalEnv = compactNewEnv(setEnv(cleanBaseEnv, Object.fromEntries(values)), options);
+  const deployedCompose = base.compose;
   const report = validate({ compose: deployedCompose, env: finalEnv, modules, flavor: base.flavor });
   return {
     ...base,
@@ -404,7 +436,6 @@ function validate({ compose, env, modules = [], flavor = 'unknown' }) {
   const errors = [];
   const required = ['AUTHENTICATION_API_KEY', 'METRICS_PASSWORD', 'POSTGRES_PASSWORD', 'REDIS_PASSWORD', 'RABBITMQ_DEFAULT_PASS', 'S3_SECRET_KEY', 'MINIO_ROOT_PASSWORD', 'FINDHUB_CREDENTIALS_KEY'];
   if (modules.includes('mysql')) required.push('MYSQL_PASSWORD', 'MYSQL_ROOT_PASSWORD');
-  if (modules.includes('control')) required.push('SERVICE_CONTROL_TOKEN', 'SERVICE_CONTROL_STACK_HOST_PATH');
   if (modules.includes('operations')) required.push('OPERATIONS_INTERNAL_TOKEN');
   if (modules.includes('traccar')) required.push('TRACCAR_ADMIN_PASSWORD', 'TRACCAR_DATABASE_PASSWORD');
   for (const key of required) {
