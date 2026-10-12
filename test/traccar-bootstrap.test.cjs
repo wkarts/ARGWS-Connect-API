@@ -16,7 +16,7 @@ function response(status, value, headers = []) {
     json: async () => value,
   };
 }
-async function scenario(resolve) {
+async function scenario(resolve, customEnv = {}) {
   const log = [];
   const errors = [];
   const requests = [];
@@ -24,6 +24,7 @@ async function scenario(resolve) {
     TRACCAR_INTERNAL_URL: 'http://traccar:8082',
     TRACCAR_ADMIN_EMAIL: email,
     TRACCAR_ADMIN_PASSWORD: password,
+    ...customEnv,
   }};
   const context = {
     process, console: { log: (x) => log.push(x), error: (x, y) => errors.push(String(x) + String(y || '')) },
@@ -36,7 +37,7 @@ async function scenario(resolve) {
       return resolve(name, requests, options);
     },
   };
-  await vm.runInNewContext(source, context);
+  await vm.runInNewContext(source.replace(/^#![^\n]*\n/, ''), context);
   return { requests, log, errors, process };
 }
 
@@ -87,8 +88,9 @@ test('invalid existing credentials do not create a second user or reset the data
 });
 
 test('missing administrator secret fails closed without connecting', async () => {
-  const original = password;
-  assert.ok(original.length >= 32);
-  const result = await scenario((name) => { throw Error('Unexpected network request: ' + name); });
-  assert.equal(result.process.exitCode, undefined);
+  const result = await scenario((name) => { throw Error('Unexpected network request: ' + name); },
+    { TRACCAR_ADMIN_PASSWORD: 'short' });
+  assert.equal(result.process.exitCode, 1);
+  assert.equal(result.requests.length, 0);
+  assert.ok(result.errors.some((x) => x.includes('independent administrator credentials')));
 });
