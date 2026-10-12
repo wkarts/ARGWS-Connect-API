@@ -59,7 +59,14 @@ function optionsFromEnvironment(env = process.env) {
     if (!fs.statSync(name).isFile() || fs.realpathSync(name) !== name)
       throw new Error('Missing or symlinked Compose configuration: ' + file);
   }
-  if (typeof token !== 'string' || token.length < 32 || token.length > 256 || /CHANGE_ME/i.test(token))
+  const installedEnv = fs.readFileSync(path.join(realDirectory, '.env'), 'utf8');
+  const projectMatches = [...installedEnv.matchAll(/^COMPOSE_PROJECT_NAME=(.*)$/gm)];
+  if (projectMatches.length > 1) throw new Error('Ambiguous Compose project identity');
+  if (projectMatches.length === 1) {
+    const declared = projectMatches[0][1].trim().replace(/^["']|["']$/g, '');
+    if (declared && declared !== project) throw new Error('Compose project differs from installed .env');
+  }
+    if (typeof token !== 'string' || token.length < 32 || token.length > 256 || /CHANGE_ME/i.test(token))
     throw new Error('Service control token requires an independent high-entropy secret');
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid service-control port');
   return { project, directory: realDirectory, composeFile, token, port };
@@ -77,7 +84,7 @@ function composeArgs(project, profile, ...args) {
 }
 function createExecutor(config, transport = runFile) {
   return async function execute(args, timeout = 240000, overrides = {}) {
-    const env = { ...process.env, COMPOSE_PROFILES: '', ...overrides };
+    const env = { ...process.env, COMPOSE_PROFILES: '', DOCKER_HOST: 'unix:///var/run/docker.sock', ...overrides };
     const result = await transport('docker', args, {
       cwd: config.directory, timeout, maxBuffer: 1024 * 1024, windowsHide: true, env,
     });
@@ -199,6 +206,10 @@ async function startController(env = process.env) {
   // Never accept a project, file path, Docker command, or image from HTTP.
   process.env.SERVICE_CONTROL_COMPOSE_FILE = config.composeFile;
   const execute = createExecutor(config);
+  if (!fs.existsSync('/var/run/docker.sock') || !fs.statSync('/var/run/docker.sock').isSocket())
+    throw new Error('Docker Engine socket is not mounted in this service');
+  // Fail startup when the Engine is unreachable rather than displaying a false healthy state.
+  await execute(['version', '--format', '{{.Server.Version}}'], 20000);
   const server = http.createServer(makeHandler(config, execute));
   server.requestTimeout = 5000;
   server.headersTimeout = 6000;
