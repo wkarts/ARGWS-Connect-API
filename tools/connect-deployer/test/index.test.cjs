@@ -147,7 +147,7 @@ test('Deployer respects dedicated Traccar DB selection while leaving shared mode
   assert.equal(dedicated.get('TRACCAR_LEGACY_DB_PROFILE'),'traccar');
   const disabled = parseEnv(build({ flavor:'production',modules:'operations',sets:[] }).env);
   assert.equal(disabled.get('TRACCAR_ENABLED'),'false');
-  assert.equal(disabled.get('SPEECH_ENABLED'),'false');
+  assert.equal(disabled.has('SPEECH_ENABLED'),false,'new optional speech disabled state is implicit in lean env');
   assert.equal(disabled.get('COMPOSE_PROFILES'),'operations');
 });
 
