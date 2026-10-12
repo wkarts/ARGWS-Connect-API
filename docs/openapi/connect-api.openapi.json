@@ -13117,6 +13117,18 @@
         "summary": ":Service",
         "operationId": "put_manager_api_v1_services_service",
         "description": "Endpoint descoberto do código em `src/api/routes/manager-optional-services.router.ts`.",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "Parâmetro de rota service."
+          }
+        ],
         "security": [
           {
             "apiKey": []
@@ -13154,18 +13166,6 @@
           }
         },
         "x-source-file": "src/api/routes/manager-optional-services.router.ts",
-        "parameters": [
-          {
-            "name": "service",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            },
-            "description": "Parâmetro de rota service."
-          }
-        ],
         "requestBody": {
           "required": false,
           "content": {
