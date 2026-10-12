@@ -104,6 +104,8 @@ services:
         max-file: ${DOCKER_LOG_MAX_FILE:-5}
   api-fersoft-connect-production:
     image: ${ARGWS_CONNECT_API_IMAGE:-ghcr.io/wkarts/argws-connect-api:latest}
+    cpu_shares: 1024
+    stop_grace_period: 120s
     pull_policy: always
     container_name: api-fersoft-connect-production
     restart: unless-stopped
@@ -189,6 +191,7 @@ services:
     volumes:
     - ${ARGWS_CONNECT_INSTANCES_DATA_PATH:-./volumes/instances}:/argws-connect/instances
     - ${SPEECH_MODELS_HOST_PATH:-./models}:/models
+    - ${ARGWS_CONNECT_SERVICE_CONTROL_DATA_PATH:-./volumes/service-control}:/run/connect-service-control:ro
     networks:
     - fersoft-connect-production-net
     healthcheck:
@@ -498,6 +501,8 @@ services:
     - kafka
     - extended
     image: ${ARGWS_CONNECT_ZOOKEEPER_IMAGE:-ghcr.io/wkarts/argws-connect-zookeeper:7.5.0}
+    cpu_shares: 256
+    stop_grace_period: 90s
     pull_policy: always
     container_name: zookeeper-fersoft-connect-production
     restart: unless-stopped
@@ -509,6 +514,16 @@ services:
     volumes:
     - ${ARGWS_CONNECT_ZOOKEEPER_DATA_PATH:-./volumes/zookeeper/data}:/var/lib/zookeeper/data
     - ${ARGWS_CONNECT_ZOOKEEPER_LOG_PATH:-./volumes/zookeeper/log}:/var/lib/zookeeper/log
+    healthcheck:
+      test:
+      - CMD
+      - bash
+      - -ec
+      - exec 3<>/dev/tcp/127.0.0.1/2181
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
     networks:
       fersoft-connect-production-net:
         aliases:
@@ -523,12 +538,14 @@ services:
     - kafka
     - extended
     image: ${ARGWS_CONNECT_KAFKA_IMAGE:-ghcr.io/wkarts/argws-connect-kafka:7.5.0}
+    cpu_shares: 256
+    stop_grace_period: 90s
     pull_policy: always
     container_name: kafka-fersoft-connect-production
     restart: unless-stopped
     depends_on:
       zookeeper-fersoft-connect-production:
-        condition: service_started
+        condition: service_healthy
       volume-init-fersoft-connect-production:
         condition: service_healthy
     environment:
@@ -544,6 +561,16 @@ services:
     - '9092'
     volumes:
     - ${ARGWS_CONNECT_KAFKA_DATA_PATH:-./volumes/kafka}:/var/lib/kafka/data
+    healthcheck:
+      test:
+      - CMD
+      - bash
+      - -ec
+      - exec 3<>/dev/tcp/127.0.0.1/9092
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
     networks:
       fersoft-connect-production-net:
         aliases:
@@ -559,6 +586,8 @@ services:
     - traccar
     image: ${ARGWS_CONNECT_TRACCAR_IMAGE:-ghcr.io/wkarts/argws-connect-traccar:6.15.3-alpine}
     restart: unless-stopped
+    cpu_shares: 384
+    stop_grace_period: 90s
     depends_on:
       traccar-postgres-fersoft-connect-production:
         condition: service_healthy
@@ -603,6 +632,8 @@ services:
     - traccar
     image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
     restart: unless-stopped
+    cpu_shares: 512
+    stop_grace_period: 120s
     environment:
       POSTGRES_DB: traccar
       POSTGRES_USER: traccar
@@ -696,6 +727,8 @@ services:
     image: ghcr.io/wkarts/argws-connect-node:22-bookworm-slim
     pull_policy: always
     restart: unless-stopped
+    cpu_shares: 128
+    stop_grace_period: 30s
     depends_on:
       traccar-fersoft-connect-production:
         condition: service_healthy

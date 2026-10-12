@@ -46,17 +46,22 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
             folder = ROOT / 'deploy' / 'fersoft' / channel
             self.assertEqual({path.name for path in folder.iterdir() if path.is_file()}, {'compose.yaml', 'env.example'})
 
-    def test_fersoft_production_is_full_stack_selected_by_env(self):
+    def test_fersoft_production_is_complete_but_optional_by_default(self):
         environment = env_values(ROOT / 'deploy/fersoft/production/env.example')
-        self.assertEqual(environment['COMPOSE_PROFILES'], 'operations,nats,kafka,mysql,traccar')
-        for key in ('OPERATIONS_ENABLED', 'NATS_ENABLED', 'KAFKA_ENABLED', 'MYSQL_SERVICE_ENABLED', 'TRACCAR_ENABLED'):
-            self.assertEqual(environment[key], 'true', key)
-        for key in ('TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION'):
+        self.assertEqual(environment['COMPOSE_PROFILES'], 'operations')
+        self.assertEqual(environment['OPERATIONS_ENABLED'], 'true')
+        for key in (
+            'NATS_ENABLED', 'KAFKA_ENABLED', 'KAFKA_AUTO_CREATE_TOPICS',
+            'MYSQL_SERVICE_ENABLED', 'TRACCAR_ENABLED',
+            'TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED',
+            'MANAGER_FEATURE_TRANSCRIPTION', 'DICTATION_ENABLED',
+        ):
             self.assertEqual(environment[key], 'false', key)
-        self.assertEqual(environment['DICTATION_ENABLED'], 'false')
+        self.assertEqual(environment['TRACCAR_MODE'], 'disabled')
+        self.assertEqual(environment['TRACCAR_REPLICAS'], '0')
+        self.assertEqual(environment['FINDHUB_MIN_TRACKING_INTERVAL_SECONDS'], '30')
         self.assertNotIn('SPEECH_TRANSCRIPTION_REPLICAS', environment)
         self.assertEqual(environment['TRANSCRIPTION_PROVIDER'], 'local')
-        self.assertEqual(environment['TRACCAR_MODE'], 'internal')
         self.assertNotIn('TRACCAR_PUBLIC_URL', environment)
 
         compose = yaml.safe_load((ROOT / 'deploy/fersoft/production/compose.yaml').read_text(encoding='utf-8'))
@@ -74,6 +79,27 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
             'transcription-service-fersoft-connect-production',
         }
         self.assertEqual(set(services), expected)
+        # Optional engines remain shipped, with explicit Compose profiles.
+        optional_profiles = {
+            'nats': ['nats', 'extended'],
+            'zookeeper': ['kafka', 'extended'],
+            'kafka': ['kafka', 'extended'],
+            'mysql': ['mysql'],
+            'traccar': ['traccar'],
+            'traccar-postgres': ['traccar'],
+            'traccar-bootstrap': ['traccar'],
+            'transcription-service': ['transcription'],
+        }
+        for service, profiles in optional_profiles.items():
+            with self.subTest(service=service):
+                self.assertEqual(
+                    services[f'{service}-fersoft-connect-production']['profiles'],
+                    profiles,
+                )
+                self.assertTrue(set(profiles).isdisjoint(environment['COMPOSE_PROFILES'].split(',')))
+        self.assertEqual(
+            services['operations-fersoft-connect-production']['profiles'], ['operations']
+        )
         self.assertNotIn('ports', services['docs-fersoft-connect-production'])
         self.assertNotIn('TRACCAR_PUBLIC_URL', services['api-fersoft-connect-production']['environment'])
         volume_init = services['volume-init-fersoft-connect-production']

@@ -393,14 +393,16 @@ def generate(root, overrides=None):
   postgres_command='\n'.join(('        '+line) if line else '' for line in traccar_postgres_command().splitlines())
   swarm='Docker/swarm/' in name
   optional='    deploy:\n      replicas: ${TRACCAR_REPLICAS:-0}\n' if swarm else '    profiles: [traccar]\n'
-  restart='' if swarm else '    restart: unless-stopped\n'
+  tracker_restart='' if swarm else '    restart: unless-stopped\n    cpu_shares: 384\n    stop_grace_period: 90s\n'
+  database_restart='' if swarm else '    restart: unless-stopped\n    cpu_shares: 512\n    stop_grace_period: 120s\n'
+  bootstrap_restart='' if swarm else '    restart: unless-stopped\n    cpu_shares: 128\n    stop_grace_period: 30s\n'
   depends='' if swarm else f'    depends_on:\n      {db}:\n        condition: service_healthy\n'
   bootstrap_optional=optional+('      restart_policy:\n        condition: on-failure\n        max_attempts: 5\n' if swarm else '')
   bootstrap_depends='' if swarm else f'    depends_on:\n      {tracker}:\n        condition: service_healthy\n'
   service=f'''  # BEGIN OPTIONAL TRACCAR
   {tracker}:
 {optional}    image: ${{ARGWS_CONNECT_TRACCAR_IMAGE:-ghcr.io/wkarts/argws-connect-traccar:6.15.3-alpine}}
-{restart}{depends}    environment:
+{tracker_restart}{depends}    environment:
       CONFIG_USE_ENVIRONMENT_VARIABLES: "true"
       DATABASE_DRIVER: org.postgresql.Driver
       DATABASE_URL: jdbc:postgresql://{db}:5432/traccar
@@ -432,7 +434,7 @@ def generate(root, overrides=None):
         max-file: "${{DOCKER_LOG_MAX_FILE:-5}}"
   {db}:
 {optional}    image: ${{ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}}
-{restart}    environment:
+{database_restart}    environment:
       POSTGRES_DB: traccar
       POSTGRES_USER: traccar
       POSTGRES_PASSWORD: ${{TRACCAR_DATABASE_PASSWORD:-}}
@@ -453,7 +455,7 @@ def generate(root, overrides=None):
   {bootstrap}:
 {bootstrap_optional}    image: ghcr.io/wkarts/argws-connect-node:22-bookworm-slim
     pull_policy: always
-{restart}{bootstrap_depends}    entrypoint: ["/bin/sh", "-ec"]
+{bootstrap_restart}{bootstrap_depends}    entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
         node - <<'NODE'

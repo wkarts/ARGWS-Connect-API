@@ -872,6 +872,13 @@ export const current = {
   async saveEmbeddingSettings(data: { version: number; enabled: boolean; allowedOrigins: string[] }): Promise<ManagerEmbeddingSettings> {
     return api<ManagerEmbeddingSettings>('/manager-api/v1/embedding', { method: 'PUT', data })
   },
+  async optionalServices() {
+    const result = await api<any>('/manager-api/v1/services', { timeout: 60000 })
+    return Array.isArray(result?.services) ? result.services : []
+  },
+  async updateOptionalService(id: string, input: { enabled: boolean; version: number; confirmImpact: boolean }) {
+    return api<any>(`/manager-api/v1/services/${encodeURIComponent(id)}`, { method: 'PUT', data: input, timeout: 330000 })
+  },
   async traccarOverview(): Promise<{ server: any; devices: any[]; positions: any[]; refreshedAt: string; map?: { tileUrl: string } }> {
     return api<{ server: any; devices: any[]; positions: any[]; refreshedAt: string; map?: { tileUrl: string } }>('/manager-api/v1/traccar/overview')
   },

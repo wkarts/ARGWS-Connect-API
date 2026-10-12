@@ -15,6 +15,7 @@ export class KafkaController extends EventController implements EventControllerI
   private maxReconnectAttempts = 10;
   private reconnectDelay = 5000; // 5 seconds
   private isReconnecting = false;
+  private reconnectTimer: NodeJS.Timeout | null = null;
 
   constructor(prismaRepository: PrismaRepository, waMonitor: WAMonitoringService) {
     super(prismaRepository, waMonitor, configService.get<Kafka>('KAFKA')?.ENABLED, 'kafka');
@@ -202,6 +203,7 @@ export class KafkaController extends EventController implements EventControllerI
   }
 
   private scheduleReconnect(): void {
+    if (!this.status) return;
     if (this.reconnectAttempts >= this.maxReconnectAttempts) {
       this.logger.error(
         `Maximum reconnect attempts (${this.maxReconnectAttempts}) reached. Stopping reconnection attempts.`,
@@ -222,7 +224,12 @@ export class KafkaController extends EventController implements EventControllerI
       `Scheduling Kafka reconnection attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts} in ${delay}ms`,
     );
 
-    setTimeout(async () => {
+    this.reconnectTimer = setTimeout(async () => {
+      this.reconnectTimer = null;
+      if (!this.status) {
+        this.isReconnecting = false;
+        return;
+      }
       try {
         this.logger.info(
           `Attempting to reconnect to Kafka (attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})`,
@@ -389,6 +396,14 @@ export class KafkaController extends EventController implements EventControllerI
         }
       }
     }
+  }
+
+  public async disable(): Promise<void> {
+    this.status = false;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.isReconnecting = false;
+    await this.cleanup();
   }
 
   public async cleanup(): Promise<void> {

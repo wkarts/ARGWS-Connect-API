@@ -2,6 +2,8 @@ name: ${COMPOSE_PROJECT_NAME:-argws-connect-api-dev}
 
 services:
   api:
+    cpu_shares: 1024
+    stop_grace_period: 120s
     environment:
       SPEECH_ENGINE: ${SPEECH_ENGINE:-whisper.cpp}
       SPEECH_S3_BUCKET_NAME: ${SPEECH_S3_BUCKET_NAME:-}
@@ -53,6 +55,7 @@ services:
     volumes:
       - ${ARGWS_CONNECT_INSTANCES_DATA_PATH:-./volumes/instances}:/argws-connect/instances
       - ${SPEECH_MODELS_HOST_PATH:-./models}:/models
+      - ${ARGWS_CONNECT_SERVICE_CONTROL_DATA_PATH:-./volumes/service-control}:/run/connect-service-control:ro
     networks:
       - argws-connect-dev-net
     env_file:
@@ -229,6 +232,8 @@ services:
     profiles: [traccar]
     image: ${ARGWS_CONNECT_TRACCAR_IMAGE:-ghcr.io/wkarts/argws-connect-traccar:6.15.3-alpine}
     restart: unless-stopped
+    cpu_shares: 384
+    stop_grace_period: 90s
     depends_on:
       traccar-postgres:
         condition: service_healthy
@@ -266,6 +271,8 @@ services:
     profiles: [traccar]
     image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
     restart: unless-stopped
+    cpu_shares: 512
+    stop_grace_period: 120s
     environment:
       POSTGRES_DB: traccar
       POSTGRES_USER: traccar
@@ -477,6 +484,8 @@ services:
     image: ghcr.io/wkarts/argws-connect-node:22-bookworm-slim
     pull_policy: always
     restart: unless-stopped
+    cpu_shares: 128
+    stop_grace_period: 30s
     depends_on:
       traccar:
         condition: service_healthy

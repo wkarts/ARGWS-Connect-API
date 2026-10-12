@@ -183,6 +183,24 @@ export class TranscriptionService {
       });
     return this.initializing;
   }
+  /** Stop new audio admissions and release broker connections during SIGTERM. */
+  public async shutdown(): Promise<void> {
+    process.env.SPEECH_ENABLED = 'false';
+    process.env.TRANSCRIPTION_ENABLED = 'false';
+    for (const timer of [this.reconnectTimer, this.outboxTimer, this.sourceCleanupTimer, this.staleRecoveryTimer]) {
+      if (timer) clearTimeout(timer);
+    }
+    this.reconnectTimer = null;
+    this.outboxTimer = null;
+    this.sourceCleanupTimer = null;
+    this.staleRecoveryTimer = null;
+    const connection = this.connection;
+    this.connection = null;
+    this.channel = null;
+    this.resultChannel = null;
+    if (connection) await connection.close().catch(() => undefined);
+  }
+
   private startDefaultModelDownload() {
     if (this.modelBootstrapStarted || !enabledValue(process.env.SPEECH_MODEL_AUTO_PROVISION)) return;
     this.modelBootstrapStarted = true;

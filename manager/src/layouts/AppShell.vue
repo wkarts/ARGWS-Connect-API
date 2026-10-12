@@ -75,6 +75,7 @@ const groups = [
     { label:'Documentação', to:'/documentacao', icon:'list', feature:'docs' },
     { label:'Saúde', to:'/saude', icon:'heart' },
     { label:'Diagnóstico', to:'/diagnostico', icon:'audit', permission:'audit.read' },
+    { label:'Serviços e Recursos', to:'/servicos', icon:'settings', permission:'audit.read', feature:'settings' },
     { label:'Armazenamento', to:'/armazenamento', icon:'database', permission:'audit.read', feature:'storage' },
     { label:'Transcrição de áudio', to:'/transcricoes', icon:'mic', permission:'audit.read', feature:'transcription' },
     { label:'Atualizações', to:'/atualizacoes', icon:'refresh', feature:'updates' },

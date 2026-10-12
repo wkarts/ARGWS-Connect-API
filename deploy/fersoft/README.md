@@ -8,8 +8,8 @@ Os workers anteriores não integram mais os manifests, imagens ou dependências 
 O perfil `transcription` é opcional e não é incluído por padrão.
 Nenhum envio/recebimento, áudio, vídeo, PTT, chamada ou provider depende do ASR.
 
-A full stack mantém os perfis `operations,nats,kafka,mysql,traccar` e seus serviços.
-Para habilitar fala, acrescente `transcription` sem remover outros perfis, configure
+A instalação nova habilita somente `operations` por padrão. Kafka, ZooKeeper, NATS, MySQL alternativo e Traccar continuam disponíveis por perfis opcionais.
+Para habilitar fala, acrescente `transcription` quando necessário e configure
 `SPEECH_ENABLED`, `TRANSCRIPTION_ENABLED`, `DICTATION_ENABLED` e
 `MANAGER_FEATURE_TRANSCRIPTION` explicitamente, e provisione o modelo nativo com checksum.
 Não copie o exemplo sobre um `.env` instalado. Migre o seletor de motor/modelo antes
