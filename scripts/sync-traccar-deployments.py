@@ -359,66 +359,63 @@ def add_mysql_volume_init(text, base, network, suffix):
  return text[:offset]+mysql_volume_init_service(init, network, bool(suffix))+'\n'+text[offset:]
 
 
-def shared_traccar_database_initializer(name, primary, legacy, network):
-  """One-shot, in-Compose PostgreSQL client; never mounts an existing DB volume.
+def traccar_database_initializer(service, primary, legacy, network):
+  """Ephemeral PostgreSQL client: separate logical DB for new installations.
 
-  Dedicated legacy mode only waits on the legacy DB; new shared mode creates
-  a distinct database and least-privilege role in the primary PostgreSQL.
+  Existing stacks without TRACCAR_DATABASE_MODE retain their dedicated
+  PostgreSQL container. Neither mode modifies existing data volumes.
   """
   script = r'''set -Eeuo pipefail
-mode="$TRACCAR_DATABASE_MODE"
-if [ "$mode" = shared ]; then
-  : "$POSTGRES_PASSWORD"
-  : "$TRACCAR_DATABASE_PASSWORD"
-  export PGPASSWORD="$POSTGRES_PASSWORD"
+mode="__DB_DOLLAR__TRACCAR_DATABASE_MODE"
+: "__DB_DOLLAR__TRACCAR_DATABASE_PASSWORD"
+if [ "__DB_DOLLAR__mode" = shared ]; then
+  : "__DB_DOLLAR__POSTGRES_PASSWORD"
+  export PGPASSWORD="__DB_DOLLAR__POSTGRES_PASSWORD"
   ready=false
-  for attempt in $(seq 1 60); do
-    if psql --no-password -X -qAt -h "$PRIMARY_POSTGRES_HOST" -U "$POSTGRES_USERNAME" -d postgres -c 'SELECT 1' 2>/dev/null | grep -qx 1; then
+  for attempt in __DB_DOLLAR__(seq 1 60); do
+    if psql --no-password -X -qAt -h "__DB_DOLLAR__PRIMARY_POSTGRES_HOST" -U "__DB_DOLLAR__POSTGRES_USERNAME" -d postgres -c 'SELECT 1' 2>/dev/null | grep -qx 1; then
       ready=true
       break
     fi
     sleep 2
   done
-  if [ "$ready" != true ]; then
-    echo 'PostgreSQL principal indisponivel; Traccar nao sera iniciado.' >&2
+  if [ "__DB_DOLLAR__ready" != true ]; then
+    echo 'PostgreSQL principal indisponivel; Traccar nao iniciado.' >&2
     exit 31
   fi
-  psql --no-password -X -q -v ON_ERROR_STOP=1 \
-    -v traccar_password="$TRACCAR_DATABASE_PASSWORD" \
-    -h "$PRIMARY_POSTGRES_HOST" -U "$POSTGRES_USERNAME" -d postgres <<'SQL'
-SELECT format('CREATE ROLE traccar LOGIN PASSWORD %L', :'traccar_password')
+  psql --no-password -X -q -v ON_ERROR_STOP=1 -v role_password="__DB_DOLLAR__TRACCAR_DATABASE_PASSWORD" -h "__DB_DOLLAR__PRIMARY_POSTGRES_HOST" -U "__DB_DOLLAR__POSTGRES_USERNAME" -d postgres <<'SQL'
+SELECT format('CREATE ROLE traccar LOGIN PASSWORD %L', :'role_password')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'traccar') \gexec
 SELECT 'CREATE DATABASE traccar OWNER traccar'
 WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'traccar') \gexec
 ALTER ROLE traccar NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 SQL
   unset PGPASSWORD
-  PGPASSWORD="$TRACCAR_DATABASE_PASSWORD" psql --no-password -X -qAt \
-    -h "$PRIMARY_POSTGRES_HOST" -U traccar -d traccar -c 'SELECT 1' | grep -qx 1
-elif [ "$mode" = dedicated ]; then
+  PGPASSWORD="__DB_DOLLAR__TRACCAR_DATABASE_PASSWORD" psql --no-password -X -qAt -h "__DB_DOLLAR__PRIMARY_POSTGRES_HOST" -U traccar -d traccar -c 'SELECT 1' | grep -qx 1
+elif [ "__DB_DOLLAR__mode" = dedicated ]; then
   ready=false
-  for attempt in $(seq 1 90); do
-    if PGPASSWORD="$TRACCAR_DATABASE_PASSWORD" psql --no-password -X -qAt \
-       -h "$LEGACY_POSTGRES_HOST" -U traccar -d traccar -c 'SELECT 1' 2>/dev/null | grep -qx 1; then
+  for attempt in __DB_DOLLAR__(seq 1 90); do
+    if PGPASSWORD="__DB_DOLLAR__TRACCAR_DATABASE_PASSWORD" psql --no-password -X -qAt -h "__DB_DOLLAR__LEGACY_POSTGRES_HOST" -U traccar -d traccar -c 'SELECT 1' 2>/dev/null | grep -qx 1; then
       ready=true
       break
     fi
     sleep 2
   done
-  if [ "$ready" != true ]; then
-    echo 'Banco dedicado legado do Traccar indisponivel; volume e dados preservados.' >&2
+  if [ "__DB_DOLLAR__ready" != true ]; then
+    echo 'Banco Traccar legado indisponivel; volume e dados preservados.' >&2
     exit 32
   fi
 else
-  echo 'TRACCAR_DATABASE_MODE invalido. Selecione shared ou dedicated.' >&2
+  echo 'TRACCAR_DATABASE_MODE invalido: use shared ou dedicated.' >&2
   exit 33
 fi
-echo 'Banco do Traccar verificado e acessivel.'
+echo 'Banco Traccar verificado.'
 '''
-  command = '\n'.join('        ' + line if line else '' for line in script.rstrip().splitlines())
-  template = '''  __NAME__:
+  script=script.replace('__DB_DOLLAR__',chr(36)*2)
+  command='\n'.join(('        '+line) if line else '' for line in script.rstrip().splitlines())
+  template='''  __NAME__:
     profiles: [traccar]
-    image: __DOLLAR_BRACE__ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
+    image: __DB_DOLLAR_BRACE__ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
     pull_policy: always
     restart: "no"
     entrypoint: ["/bin/bash", "-ec"]
@@ -426,10 +423,10 @@ echo 'Banco do Traccar verificado e acessivel.'
       - |
 __COMMAND__
     environment:
-      TRACCAR_DATABASE_MODE: __DOLLAR_BRACE__TRACCAR_DATABASE_MODE:-dedicated}
-      TRACCAR_DATABASE_PASSWORD: __DOLLAR_BRACE__TRACCAR_DATABASE_PASSWORD:-}
-      POSTGRES_PASSWORD: __DOLLAR_BRACE__POSTGRES_PASSWORD:-}
-      POSTGRES_USERNAME: __DOLLAR_BRACE__POSTGRES_USERNAME:-argws_connect}
+      TRACCAR_DATABASE_MODE: __DB_DOLLAR_BRACE__TRACCAR_DATABASE_MODE:-dedicated}
+      TRACCAR_DATABASE_PASSWORD: __DB_DOLLAR_BRACE__TRACCAR_DATABASE_PASSWORD:-}
+      POSTGRES_PASSWORD: __DB_DOLLAR_BRACE__POSTGRES_PASSWORD:-}
+      POSTGRES_USERNAME: __DB_DOLLAR_BRACE__POSTGRES_USERNAME:-argws_connect}
       PRIMARY_POSTGRES_HOST: __PRIMARY__
       LEGACY_POSTGRES_HOST: __LEGACY__
     read_only: true
@@ -440,176 +437,12 @@ __COMMAND__
     logging:
       driver: json-file
       options:
-        max-size: __DOLLAR_BRACE__DOCKER_LOG_MAX_SIZE:-20m}
-        max-file: "__DOLLAR_BRACE__DOCKER_LOG_MAX_FILE:-5}"
+        max-size: __DB_DOLLAR_BRACE__DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: "__DB_DOLLAR_BRACE__DOCKER_LOG_MAX_FILE:-5}"
 '''
-  return (template.replace('__NAME__', name).replace('__PRIMARY__', primary)
-          .replace('__LEGACY__', legacy).replace('__NETWORK__', network)
-          .replace('__COMMAND__', command).replace('__DOLLAR_BRACE__', '
- overrides = overrides or {}
- read = lambda path: overrides.get(str(path), (root/path).read_text() if (root/path).exists() else "")
- base=module(root/'scripts/sync-findhub-deployments.py');env=module(root/'scripts/prepare-traccar-env.py')
- outputs={};profiles=[];excluded=[]
- runtime_keys=['TRACCAR_ENABLED','TRACCAR_MODE','TRACCAR_URL','TRACCAR_RECEIVER_URL','TRACCAR_TOKEN','TRACCAR_ALLOWED_ORIGINS','TRACCAR_INTERNAL_URL','TRACCAR_INTERNAL_RECEIVER_URL','TRACCAR_ADMIN_EMAIL','TRACCAR_ADMIN_PASSWORD','FINDHUB_HISTORY_RETENTION_DAYS','FINDHUB_MAP_TILE_URL']
- for name in base.repository_files(root):
-  if not name.endswith(('.yaml','.yml')):continue
-  text=read(name);blocks=[b for b in base.service_blocks(text) if base.api_service(b[0],b[3])]
-  if not blocks:continue
-  api,start,end,block=blocks[0]
-  network_match=re.search(r'^networks:\n  ([\w.-]+):',text,re.M)
-  if not network_match:excluded.append(name);continue
-  network=network_match.group(1)
-  list_environment=bool(re.search(r'^    environment:\n      - ',block,re.M))
-  # The Manager uses a server-side internal API facade. Remove the former
-  # hostname handoff from generated contracts so no public Traccar domain is
-  # required and stale generated Compose values cannot keep that mode alive.
-  block=re.sub(r'^      TRACCAR_PUBLIC_URL:\s*.*\n', '', block, flags=re.M)
-  block=re.sub(r'^      - TRACCAR_PUBLIC_URL=.*\n', '', block, flags=re.M)
-  additions=[]
-  for key in runtime_keys:
-   if re.search(r'\b'+key+r'[:=]',block):continue
-   default='' if key == 'FINDHUB_MAP_TILE_URL' else env.DEFAULTS[key]
-   additions.append(('      - '+key+'=${'+key+':-'+default+'}' if list_environment else '      '+key+': "${'+key+':-'+default+'}"')+'\n')
-  block=block.replace('    environment:\n','    environment:\n'+''.join(additions),1)
-  text=text[:start]+block+text[end:]
-  # Remove only our generated block on subsequent runs, preserving all unrelated services.
-  text=re.sub(r'\n  # BEGIN OPTIONAL TRACCAR\n.*?^  # END OPTIONAL TRACCAR\n', '', text, flags=re.M|re.S)
-  suffix=api[3:] if api.startswith('api-') else ''
-  tracker='traccar'+suffix;db='traccar-postgres'+suffix;bootstrap='traccar-bootstrap'+suffix
-  bootstrap_source='\n'.join(('          '+line) if line else '' for line in bootstrap_program(root).splitlines())
-  postgres_command='\n'.join(('        '+line) if line else '' for line in traccar_postgres_command().splitlines())
-  swarm='Docker/swarm/' in name
-  optional='    deploy:\n      replicas: ${TRACCAR_REPLICAS:-0}\n' if swarm else '    profiles: [traccar]\n'
-  tracker_restart='' if swarm else '    restart: unless-stopped\n    cpu_shares: 384\n    stop_grace_period: 90s\n'
-  database_restart='' if swarm else '    restart: unless-stopped\n    cpu_shares: 512\n    stop_grace_period: 120s\n'
-  bootstrap_restart='' if swarm else '    restart: unless-stopped\n    cpu_shares: 128\n    stop_grace_period: 30s\n'
-  depends='' if swarm else f'    depends_on:\n      {db}:\n        condition: service_healthy\n'
-  bootstrap_optional=optional+('      restart_policy:\n        condition: on-failure\n        max_attempts: 5\n' if swarm else '')
-  bootstrap_depends='' if swarm else f'    depends_on:\n      {tracker}:\n        condition: service_healthy\n'
-  service=f'''  # BEGIN OPTIONAL TRACCAR
-  {tracker}:
-{optional}    image: ${{ARGWS_CONNECT_TRACCAR_IMAGE:-ghcr.io/wkarts/argws-connect-traccar:6.15.3-alpine}}
-{tracker_restart}{depends}    environment:
-      CONFIG_USE_ENVIRONMENT_VARIABLES: "true"
-      DATABASE_DRIVER: org.postgresql.Driver
-      DATABASE_URL: jdbc:postgresql://{db}:5432/traccar
-      DATABASE_USER: traccar
-      DATABASE_PASSWORD: ${{TRACCAR_DATABASE_PASSWORD:-}}
-      WEB_PORT: "8082"
-      OSMAND_PORT: "5055"
-      OSMAND_ADDRESS: 0.0.0.0
-      PROTOCOLS_ENABLE: osmand
-      SERVER_STATISTICS: ""
-      GEOCODER_ENABLE: "false"
-      TZ: ${{TZ:-America/Bahia}}
-    expose: ["8082", "5055"]
-    volumes:
-      - ${{ARGWS_CONNECT_TRACCAR_DATA_PATH:-./volumes/traccar}}:/opt/traccar/data
-    networks:
-      {network}:
-        aliases: [traccar]
-    healthcheck:
-      test: ["CMD-SHELL", "wget -S --spider -T 5 http://127.0.0.1:8082/api/server 2>&1 | grep -Eq 'HTTP/[0-9.]+ (200|401)'"]
-      interval: 15s
-      timeout: 5s
-      retries: 12
-      start_period: 60s
-    logging:
-      driver: json-file
-      options:
-        max-size: ${{DOCKER_LOG_MAX_SIZE:-20m}}
-        max-file: "${{DOCKER_LOG_MAX_FILE:-5}}"
-  {db}:
-{optional}    image: ${{ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}}
-{database_restart}    environment:
-      POSTGRES_DB: traccar
-      POSTGRES_USER: traccar
-      POSTGRES_PASSWORD: ${{TRACCAR_DATABASE_PASSWORD:-}}
-      TRACCAR_DATABASE_PASSWORD: ${{TRACCAR_DATABASE_PASSWORD:-}}
-    entrypoint: ["/bin/bash", "-ec"]
-    command:
-      - |
-{postgres_command}
-    volumes:
-      - ${{ARGWS_CONNECT_TRACCAR_DB_PATH:-./volumes/traccar-postgres}}:/var/lib/postgresql/data
-    networks: [{network}]
-    healthcheck:
-      test: ['CMD-SHELL', 'PGPASSWORD="$${{TRACCAR_DATABASE_PASSWORD}}" psql --no-password -h 127.0.0.1 -U traccar -d traccar -tAc "SELECT 1" | grep -qx 1']
-      interval: 10s
-      timeout: 5s
-      retries: 15
-      start_period: 75s
-  {bootstrap}:
-{bootstrap_optional}    image: ghcr.io/wkarts/argws-connect-node:22-bookworm-slim
-    pull_policy: always
-{bootstrap_restart}{bootstrap_depends}    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        node - <<'NODE'
-{bootstrap_source}
-        NODE
-        touch /tmp/traccar-bootstrap-ready
-        exec tail -f /dev/null
-    environment:
-      TRACCAR_INTERNAL_URL: http://traccar:8082
-      TRACCAR_ADMIN_EMAIL: ${{TRACCAR_ADMIN_EMAIL:-connect-admin@localhost.invalid}}
-      TRACCAR_ADMIN_PASSWORD: ${{TRACCAR_ADMIN_PASSWORD:-}}
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    tmpfs: [/tmp]
-    healthcheck:
-      test: ["CMD-SHELL", "test -f /tmp/traccar-bootstrap-ready"]
-      interval: 10s
-      timeout: 3s
-      retries: 12
-      start_period: 5s
-    networks: [{network}]
-    logging:
-      driver: json-file
-      options:
-        max-size: ${{DOCKER_LOG_MAX_SIZE:-20m}}
-        max-file: "${{DOCKER_LOG_MAX_FILE:-5}}"
-  # END OPTIONAL TRACCAR
-'''
-  # Preserve the explicit container-name convention of the existing named API stacks.
-  if suffix and not swarm:
-   for service_name in (tracker,db,bootstrap):
-    service=re.sub(rf'^  {re.escape(service_name)}:\n',f'  {service_name}:\n    container_name: {service_name}\n',service,count=1,flags=re.M)
-  header=re.search(r'^services:\s*\n',text,re.M)
-  end_services=re.search(r'^[^\s#][^\n]*:',text[header.end():],re.M)
-  offset=header.end()+end_services.start() if end_services else len(text)
-  text=text[:offset]+service+'\n'+text[offset:]
-  if not swarm:
-   text=add_volume_init(text,base,network,suffix)
-   text=add_mysql_volume_init(text,base,network,suffix)
-  # Each Compose embeds the bootstrap program so the runtime requires only the
-  # Compose file, its .env, and data volumes.
-  directory=Path(name).parent
-  outputs[name]=text;profiles.append(name)
-  for file in (directory/'env.example', directory/'.env.example'):
-   if not (root/file).exists():continue
-   source=read(file)
-   source=re.sub(r'^TRACCAR_PUBLIC_URL=.*(?:\r?\n|$)', '', source, flags=re.M)
-   for key,value in env.DEFAULTS.items():
-    if re.search(r'^'+key+r'=',source,re.M):continue
-    line=key+'='+value+'\n'
-    source+=('' if source.endswith('\n') else '\n')+line
-   outputs[file.as_posix()]=source
- outputs['docs/deployment/traccar-inventory.json']=json.dumps({'apiComposeFiles':profiles,'unsupportedComposeFiles':excluded,'defaults':env.DEFAULTS,'policy':'Optional profile, independent database, no published ports, no API dependency. Swarm uses replicas=0 by default.'},indent=2)+'\n'
- return outputs
-
-def main():
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('--check',action='store_true');p.add_argument('--root',type=Path,default=ROOT);a=p.parse_args();changed=[]
- for path,text in generate(a.root).items():
-  file=a.root/path
-  if not file.exists() or file.read_text()!=text:
-   changed.append(path)
-   if not a.check:file.parent.mkdir(parents=True,exist_ok=True);file.write_text(text)
- if a.check and changed:raise SystemExit('Traccar deployment drift: '+', '.join(changed))
- print('Traccar deployment contracts synchronized: '+str(len(changed)))
-if __name__=='__main__':main()
- + '{'))
+  return (template.replace('__NAME__',service).replace('__PRIMARY__',primary)
+          .replace('__LEGACY__',legacy).replace('__NETWORK__',network)
+          .replace('__COMMAND__',command).replace('__DB_DOLLAR_BRACE__',chr(36)+'{'))
 
 def generate(root, overrides=None):
  overrides = overrides or {}
@@ -641,7 +474,7 @@ def generate(root, overrides=None):
   # Remove only our generated block on subsequent runs, preserving all unrelated services.
   text=re.sub(r'\n  # BEGIN OPTIONAL TRACCAR\n.*?^  # END OPTIONAL TRACCAR\n', '', text, flags=re.M|re.S)
   suffix=api[3:] if api.startswith('api-') else ''
-  tracker='traccar'+suffix;db='traccar-postgres'+suffix;bootstrap='traccar-bootstrap'+suffix
+  tracker='traccar'+suffix;db='traccar-postgres'+suffix;bootstrap='traccar-bootstrap'+suffix;db_prepare='traccar-db-prepare'+suffix;primary='postgres'+suffix
   bootstrap_source='\n'.join(('          '+line) if line else '' for line in bootstrap_program(root).splitlines())
   postgres_command='\n'.join(('        '+line) if line else '' for line in traccar_postgres_command().splitlines())
   swarm='Docker/swarm/' in name
@@ -649,16 +482,17 @@ def generate(root, overrides=None):
   tracker_restart='' if swarm else '    restart: unless-stopped\n    cpu_shares: 384\n    stop_grace_period: 90s\n'
   database_restart='' if swarm else '    restart: unless-stopped\n    cpu_shares: 512\n    stop_grace_period: 120s\n'
   bootstrap_restart='' if swarm else '    restart: unless-stopped\n    cpu_shares: 128\n    stop_grace_period: 30s\n'
-  depends='' if swarm else f'    depends_on:\n      {db}:\n        condition: service_healthy\n'
+  depends='' if swarm else f'    depends_on:\n      {db_prepare}:\n        condition: service_completed_successfully\n'
   bootstrap_optional=optional+('      restart_policy:\n        condition: on-failure\n        max_attempts: 5\n' if swarm else '')
   bootstrap_depends='' if swarm else f'    depends_on:\n      {tracker}:\n        condition: service_healthy\n'
+  legacy_optional=optional if swarm else '    profiles: ["'+chr(36)+'{TRACCAR_LEGACY_DB_PROFILE:-traccar}"]\n'
   service=f'''  # BEGIN OPTIONAL TRACCAR
   {tracker}:
 {optional}    image: ${{ARGWS_CONNECT_TRACCAR_IMAGE:-ghcr.io/wkarts/argws-connect-traccar:6.15.3-alpine}}
 {tracker_restart}{depends}    environment:
       CONFIG_USE_ENVIRONMENT_VARIABLES: "true"
       DATABASE_DRIVER: org.postgresql.Driver
-      DATABASE_URL: jdbc:postgresql://{db}:5432/traccar
+      DATABASE_URL: jdbc:postgresql://${{TRACCAR_DATABASE_HOST:-{db}}}:5432/traccar
       DATABASE_USER: traccar
       DATABASE_PASSWORD: ${{TRACCAR_DATABASE_PASSWORD:-}}
       WEB_PORT: "8082"
@@ -686,7 +520,7 @@ def generate(root, overrides=None):
         max-size: ${{DOCKER_LOG_MAX_SIZE:-20m}}
         max-file: "${{DOCKER_LOG_MAX_FILE:-5}}"
   {db}:
-{optional}    image: ${{ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}}
+{legacy_optional}    image: ${{ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}}
 {database_restart}    environment:
       POSTGRES_DB: traccar
       POSTGRES_USER: traccar
@@ -738,9 +572,12 @@ def generate(root, overrides=None):
         max-file: "${{DOCKER_LOG_MAX_FILE:-5}}"
   # END OPTIONAL TRACCAR
 '''
+  if not swarm:
+   initializer=traccar_database_initializer(db_prepare,primary,db,network)
+   service=service.replace('  # END OPTIONAL TRACCAR\n',initializer+'  # END OPTIONAL TRACCAR\n')
   # Preserve the explicit container-name convention of the existing named API stacks.
   if suffix and not swarm:
-   for service_name in (tracker,db,bootstrap):
+   for service_name in (tracker,db,bootstrap,db_prepare):
     service=re.sub(rf'^  {re.escape(service_name)}:\n',f'  {service_name}:\n    container_name: {service_name}\n',service,count=1,flags=re.M)
   header=re.search(r'^services:\s*\n',text,re.M)
   end_services=re.search(r'^[^\s#][^\n]*:',text[header.end():],re.M)
@@ -757,12 +594,20 @@ def generate(root, overrides=None):
    if not (root/file).exists():continue
    source=read(file)
    source=re.sub(r'^TRACCAR_PUBLIC_URL=.*(?:\r?\n|$)', '', source, flags=re.M)
+   if not swarm:
+    # This changes only versioned templates; existing installed .env without
+    # this key remains in dedicated mode, keeping its database volume intact.
+    new_install={'TRACCAR_DATABASE_MODE':'shared','TRACCAR_DATABASE_HOST':primary,
+                 'TRACCAR_LEGACY_DB_PROFILE':'traccar-dedicated'}
+    for key,value in new_install.items():
+     if not re.search(r'^'+key+r'=',source,re.M):
+      source+=('' if source.endswith('\n') else '\n')+key+'='+value+'\n'
    for key,value in env.DEFAULTS.items():
     if re.search(r'^'+key+r'=',source,re.M):continue
     line=key+'='+value+'\n'
     source+=('' if source.endswith('\n') else '\n')+line
    outputs[file.as_posix()]=source
- outputs['docs/deployment/traccar-inventory.json']=json.dumps({'apiComposeFiles':profiles,'unsupportedComposeFiles':excluded,'defaults':env.DEFAULTS,'policy':'Optional profile, independent database, no published ports, no API dependency. Swarm uses replicas=0 by default.'},indent=2)+'\n'
+ outputs['docs/deployment/traccar-inventory.json']=json.dumps({'apiComposeFiles':profiles,'unsupportedComposeFiles':excluded,'defaults':env.DEFAULTS,'policy':'New Compose installations: independent traccar logical database on primary PostgreSQL. Existing deployments without mode: dedicated DB preserved. Swarm: dedicated mode. No published ports.'},indent=2)+'\n'
  return outputs
 
 def main():
