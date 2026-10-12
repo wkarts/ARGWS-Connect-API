@@ -966,7 +966,7 @@ mod tests {
             assert_eq!(values.get(key), "", "unexpected env key: {key}");
         }
         assert_eq!(values.get("DATABASE_PROVIDER"), "postgresql");
-        assert_eq!(values.get("TRACCAR_DATABASE_MODE"), "shared");
+        assert_eq!(values.get("TRACCAR_DATABASE_MODE"), "", "legacy dedicated mode is implicit");
         assert!(values.get("TRACCAR_DATABASE_PASSWORD").len() >= 32);
         assert!(values.get("TRACCAR_ADMIN_PASSWORD").len() >= 32);
     }
