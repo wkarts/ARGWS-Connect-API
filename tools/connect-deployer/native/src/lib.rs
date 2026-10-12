@@ -876,6 +876,7 @@ pub struct GuiInstallation {
     pub database_provider: String,
     pub public_url: String,
     pub reused_secrets: usize,
+    pub has_traccar_token: bool,
 }
 
 pub fn gui_inspect(directory: impl AsRef<Path>) -> Result<GuiInstallation, String> {
@@ -898,6 +899,7 @@ pub fn gui_inspect(directory: impl AsRef<Path>) -> Result<GuiInstallation, Strin
         database_provider: { let x = vars.get("DATABASE_PROVIDER"); if x.is_empty() { "postgresql".to_string() } else { x } },
         public_url: vars.get("SERVER_URL"),
         reused_secrets: SECRET_KEYS.iter().filter(|key| !is_placeholder(&vars.get(key))).count(),
+        has_traccar_token: !vars.get("TRACCAR_TOKEN").is_empty(),
     })
 }
 
@@ -918,11 +920,7 @@ pub fn gui_generate(request: GuiGenerateRequest) -> Result<GuiSummary, String> {
         from_env: request.from_env.map(|path| path.to_string_lossy().into_owned()),
         from_compose: None,
         import_dir: request.import_dir.map(|path| path.to_string_lossy().into_owned()),
-        traccar_auth: Some(if request.traccar_auth.is_empty() {
-            "credentials".to_string()
-        } else {
-            request.traccar_auth
-        }),
+        traccar_auth: (!request.traccar_auth.is_empty()).then_some(request.traccar_auth),
         traccar_token: (!request.traccar_token.is_empty()).then_some(request.traccar_token),
         traccar_admin_email: (!request.traccar_admin_email.is_empty())
             .then_some(request.traccar_admin_email),
