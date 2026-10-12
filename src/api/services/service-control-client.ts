@@ -1,6 +1,6 @@
 import http from 'http';
 
-export const OPTIONAL_SERVICE_IDS = ['kafka', 'traccar', 'nats', 'transcription', 'mysql'] as const;
+export const OPTIONAL_SERVICE_IDS = ['kafka', 'traccar', 'nats', 'transcription'] as const;
 export type OptionalServiceId = (typeof OPTIONAL_SERVICE_IDS)[number];
 export type OptionalServiceAction = 'start' | 'stop';
 
