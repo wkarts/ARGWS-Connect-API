@@ -16,7 +16,9 @@ FILES = (
     'deploy/homologation/env.example',
     'deploy/canonical/env.example',
     'deploy/dockge/env.example',
+    'deploy/dockge/.env.example',
     'deploy/cloudpanel/env.example',
+    'deploy/cloudpanel/.env.example',
     'deploy/fersoft/develop/env.example',
     'deploy/fersoft/production/env.example',
 )
