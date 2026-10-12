@@ -1,11 +1,13 @@
 'use strict';
 
 /**
- * Optional, host-installed Docker Compose controller. The API never receives
- * docker.sock or a Docker command interface. Only fixed groups can be toggled.
- * Access is through a single Unix-domain socket with filesystem permissions.
+ * Internal Compose sidecar. No host agent or Linux package is installed.
+ * Only this container has access to docker.sock (a host-root-equivalent
+ * capability). The primary API never receives that socket. All mutations are
+ * strictly restricted to named services in one fixed Compose project.
  */
 const http = require('node:http');
+const { timingSafeEqual } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { promisify } = require('node:util');
@@ -41,21 +43,36 @@ function groupServices(project, group, composeServices = null) {
 function optionsFromEnvironment(env = process.env) {
   const project = validateProject(env.SERVICE_CONTROL_PROJECT || '');
   const directory = env.SERVICE_CONTROL_COMPOSE_DIR || '';
-  const socket = env.SERVICE_CONTROL_SOCKET || '';
-  if (!path.isAbsolute(directory) || !path.isAbsolute(socket)) throw new Error('Absolute service-control paths required');
+  const hostPath = env.SERVICE_CONTROL_STACK_HOST_PATH || '';
+  const composeFile = env.SERVICE_CONTROL_COMPOSE_FILE || 'compose.yaml';
+  const token = env.SERVICE_CONTROL_TOKEN || '';
+  const port = Number(env.SERVICE_CONTROL_PORT || '8787');
+  if (!/^(?:compose\.yaml|docker-compose\.yaml|docker-compose\.dev\.yaml|docker-compose\.yml)$/.test(composeFile))
+    throw new Error('Compose filename not allowlisted');
+  if (!path.isAbsolute(directory) || !path.isAbsolute(hostPath) || hostPath === '/')
+    throw new Error('An absolute host stack path is required in .env');
   const realDirectory = fs.realpathSync(directory);
-  if (realDirectory === '/' || !fs.statSync(realDirectory).isDirectory()) throw new Error('Invalid Compose directory');
-  for (const file of ['compose.yaml', '.env']) {
+  if (!fs.statSync(realDirectory).isDirectory() || realDirectory !== hostPath)
+    throw new Error('Controller must mount the stack at the exact host path');
+  for (const file of [composeFile, '.env']) {
     const name = path.join(realDirectory, file);
-    if (!fs.statSync(name).isFile()) throw new Error('Missing Compose file: ' + file);
-    if (fs.realpathSync(name) !== name) throw new Error('Symlinked Compose configuration rejected');
+    if (!fs.statSync(name).isFile() || fs.realpathSync(name) !== name)
+      throw new Error('Missing or symlinked Compose configuration: ' + file);
   }
-  if (path.dirname(socket) === '/' || !fs.statSync(path.dirname(socket)).isDirectory()) throw new Error('Invalid socket directory');
-  if (fs.lstatSync(path.dirname(socket)).isSymbolicLink()) throw new Error('Symlinked socket directory rejected');
-  return { project, directory: realDirectory, socket };
+  if (typeof token !== 'string' || token.length < 32 || token.length > 256 || /CHANGE_ME/i.test(token))
+    throw new Error('Service control token requires an independent high-entropy secret');
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid service-control port');
+  return { project, directory: realDirectory, composeFile, token, port };
+}
+function authorized(received, expected) {
+  if (typeof received !== 'string' || typeof expected !== 'string' || expected.length < 32)
+    return false;
+  const a = Buffer.from(received, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 function composeArgs(project, profile, ...args) {
-  return ['compose', '--project-name', project, '--env-file', '.env', '-f', 'compose.yaml',
+  return ['compose', '--project-name', project, '--env-file', '.env', '-f', process.env.SERVICE_CONTROL_COMPOSE_FILE || 'compose.yaml',
     '--profile', profile, ...args];
 }
 function createExecutor(config, transport = runFile) {
@@ -143,6 +160,7 @@ function makeHandler(config, execute) {
       res.end(JSON.stringify(body));
     };
     if (req.url === '/health' && req.method === 'GET') return send(200, { status: 'ok' });
+    if (!authorized(req.headers['x-control-token'], config.token)) return send(401, { error: 'Unauthorized' });
     const match = /^\/v1\/services\/(kafka|traccar|nats|transcription)(?:\/(start|stop))?$/.exec(req.url || '');
     if (!match) return send(404, { error: 'Unknown resource' });
     if (req.method === 'GET' && !match[2]) {
@@ -158,33 +176,28 @@ function makeHandler(config, execute) {
     return send(result.status, result.payload);
   };
 }
-async function startHostAgent(env = process.env) {
+async function startController(env = process.env) {
   const config = optionsFromEnvironment(env);
+  // Compose CLI runs inside this container using the exact host path mirror.
+  // Never accept a project, file path, Docker command, or image from HTTP.
+  process.env.SERVICE_CONTROL_COMPOSE_FILE = config.composeFile;
   const execute = createExecutor(config);
-  const socket = config.socket;
-  if (fs.existsSync(socket)) {
-    if (!fs.lstatSync(socket).isSocket()) throw new Error('Refusing to replace non-socket path');
-    fs.unlinkSync(socket);
-  }
   const server = http.createServer(makeHandler(config, execute));
   server.requestTimeout = 5000;
   server.headersTimeout = 6000;
   await new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(socket, resolve);
+    server.listen(config.port, '0.0.0.0', resolve);
   });
-  fs.chmodSync(socket, 0o600);
-  const stop = () => server.close(() => {
-    if (fs.existsSync(socket) && fs.lstatSync(socket).isSocket()) fs.unlinkSync(socket);
-  });
-  process.once('SIGTERM', stop);
-  process.once('SIGINT', stop);
+  const close = () => server.close();
+  process.once('SIGTERM', close);
+  process.once('SIGINT', close);
   return server;
 }
 if (require.main === module) {
-  startHostAgent().catch((error) => {
+  startController().catch((error) => {
     console.error('Service-control agent failed:', error.message);
     process.exitCode = 1;
   });
 }
-module.exports = { GROUPS, groupServices, validateProject, composeArgs, makeHandler, startHostAgent };
+module.exports = { GROUPS, groupServices, validateProject, composeArgs, makeHandler, authorized, optionsFromEnvironment, startController };
