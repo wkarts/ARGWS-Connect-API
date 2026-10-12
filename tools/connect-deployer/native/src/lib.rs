@@ -949,7 +949,7 @@ mod tests {
         let result = build(&options).unwrap();
         let values = parse_env(&result.env);
         assert_eq!(values.get("COMPOSE_PROFILES"), "operations,control");
-        assert_eq!(values.get("MYSQL_SERVICE_ENABLED"), "true");
+        assert_eq!(values.get("MYSQL_SERVICE_ENABLED"), "");
         assert_eq!(values.get("SERVICE_CONTROL_STACK_HOST_PATH"), "/srv/connect-stack");
         assert!(values.get("SERVICE_CONTROL_TOKEN").len() >= 32);
         assert!(result.compose.contains("service-control-argws-connect-develop:"));
@@ -958,13 +958,27 @@ mod tests {
     }
 
     #[test]
+    fn manager_default_is_compact_without_removing_traccar_database_credentials() {
+        let result = build(&Options { flavor: Some("production".to_string()), ..Options::default() }).unwrap();
+        let values = parse_env(&result.env);
+        for key in ["PUSHER_ENABLED", "SQS_ENABLED", "NATS_ENABLED", "KAFKA_ENABLED",
+                    "TRACCAR_ENABLED", "MYSQL_SERVICE_ENABLED", "SERVICE_CONTROL_TOKEN"] {
+            assert_eq!(values.get(key), "", "unexpected env key: {key}");
+        }
+        assert_eq!(values.get("DATABASE_PROVIDER"), "postgresql");
+        assert_eq!(values.get("TRACCAR_DATABASE_MODE"), "shared");
+        assert!(values.get("TRACCAR_DATABASE_PASSWORD").len() >= 32);
+        assert!(values.get("TRACCAR_ADMIN_PASSWORD").len() >= 32);
+    }
+
+    #[test]
     fn production_speech_is_opt_in() {
         let result = build(&Options { flavor: Some("production".to_string()), ..Options::default() }).unwrap();
         let values = parse_env(&result.env);
         assert_eq!(values.get("COMPOSE_PROFILES"), "operations");
-        assert_eq!(values.get("SPEECH_ENABLED"), "false");
-        assert_eq!(values.get("TRANSCRIPTION_ENABLED"), "false");
-        assert_eq!(values.get("DICTATION_ENABLED"), "false");
+        assert_eq!(values.get("SPEECH_ENABLED"), "");
+        assert_eq!(values.get("TRANSCRIPTION_ENABLED"), "");
+        assert_eq!(values.get("DICTATION_ENABLED"), "");
         assert_eq!(values.get("SPEECH_WORKER_MODE"), "");
         assert!(values.entries.iter().any(|(key, value)| key == "SPEECH_S3_BUCKET_NAME" && value.is_empty()));
         let enabled = build(&Options { flavor: Some("production".to_string()), modules: Some("transcription".to_string()), ..Options::default() }).unwrap();
