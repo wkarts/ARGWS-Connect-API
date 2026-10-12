@@ -4,8 +4,9 @@
 
 Kafka/ZooKeeper, Traccar, NATS e transcrição continuam opcionais. Pusher e
 SQS são integrados ao runtime da API e não possuem containers próprios.
-PostgreSQL e MySQL são infraestrutura protegida, fora do catálogo de
-serviços opcionais e da lista de operações Docker autorizadas.
+PostgreSQL é o banco padrão da Connect|API. MySQL permanece uma alternativa
+compatível, desativada por padrão no perfil opcional `mysql`. Nenhum dos dois
+pode ser parado pelo Manager ou pelo controlador Docker.
 
 ## Zero instalação no host Linux
 
@@ -22,7 +23,7 @@ a preferência no banco **sem novas mudanças no .env**.
 Para a configuração inicial inclua no `.env` existente, sem sobrescrevê-lo:
 
 ```dotenv
-COMPOSE_PROFILES=operations,mysql,control
+COMPOSE_PROFILES=operations,control
 SERVICE_CONTROL_URL=http://service-control:8787
 SERVICE_CONTROL_TOKEN=<segredo exclusivo de 32 ou mais caracteres>
 SERVICE_CONTROL_STACK_HOST_PATH=/caminho/absoluto/da/stack-no-host
@@ -54,6 +55,58 @@ aceita nomes de containers, imagens, comandos ou caminhos enviados
 pelo navegador. Mantenha acesso root/administrador restrito ao host e à
 configuração Compose; não exponha a rede interna do controlador.
 
+## Bancos de dados: modo novo e compatibilidade legada
+
+O PostgreSQL da Connect|API é o servidor padrão, sem alteração de migrations.
+MySQL é um provedor alternativo, iniciado apenas com o perfil `mysql`
+e `DATABASE_PROVIDER=mysql` numa implantação já preparada para esse provedor.
+Nunca altere o provedor do banco sem migração explícita de dados.
+
+Em instalações **novas**, o Traccar utiliza o banco lógico `traccar`
+e um usuário independente dentro do PostgreSQL principal. O Compose inclui
+um job temporário `traccar-db-prepare`, iniciado com o perfil `traccar`,
+que cria o banco/usuário se ausentes, valida suas permissões e encerra.
+Não há segundo servidor PostgreSQL persistente nesse modo.
+
+```dotenv
+TRACCAR_DATABASE_MODE=shared
+TRACCAR_DATABASE_HOST=postgres-argws-connect-production
+TRACCAR_LEGACY_DB_PROFILE=traccar-dedicated
+```
+
+O hostname deve corresponder ao serviço PostgreSQL da distribuição usada.
+Develop, FERSOFT e outros projetos possuem nomes específicos nos exemplos.
+
+Instalações antigas sem `TRACCAR_DATABASE_MODE` permanecem
+**automaticamente no modo `dedicated`**: preservam o container
+`traccar-postgres`, seu volume, role, senha e dados originais.
+Não executamos migração automática nem modificamos o volume legado.
+Para converter dados existentes a um PostgreSQL compartilhado serão
+necessários backup, restauração, auditoria, testes de integridade e rollback
+separados da atualização do código.
+
+O Swarm mantém temporariamente o modo dedicado, pois depende de
+um contrato próprio de orquestração, não do controlador Docker Compose.
+
+## Manager como configuração principal
+
+Nas instalações novas geradas pelo Deployer, os flags operacionais de
+serviços inicialmente desativados podem ser omitidos do `.env`, porque
+seus padrões de código já são `false`. O Manager é responsável pelas
+mudanças cotidianas e mantém escolhas persistidas com controle de versão.
+
+Para compatibilidade ou diagnóstico, é possível adicionar manualmente
+`TRACCAR_ENABLED`, `KAFKA_ENABLED`, `NATS_ENABLED`,
+`SQS_ENABLED`, `PUSHER_ENABLED`, `SPEECH_ENABLED` e
+`TRANSCRIPTION_ENABLED` ao `.env`. Tais valores se aplicam à
+inicialização quando ainda não existe preferência administrativa salva.
+Para mudanças em um serviço já administrado, altere a preferência pelo
+Manager, em vez de editar o arquivo e criar dois estados divergentes.
+
+Não remova do `.env` instalado valores de conexão, segredos, senhas,
+volumes, domínios, tokens ou configurações de banco. O modelo completo de
+variáveis permanece no repositório como referência técnica.
+
 ## Ciclo de vida
 
 - `GET /manager-api/v1/services` apresenta estado desejado, estado real,
@@ -76,7 +129,9 @@ com `docker compose --profile control up -d service-control`,
 respeitando o nome exato da variante de Compose.
 A operação não necessita de outro arquivo no host e não exige que
 os serviços Kafka/Traccar/transcrição estejam iniciados.
-Depois disso o Manager controla a ativação dos módulos.
+Depois disso o Manager controla a ativação dos módulos. As escolhas salvas
+no banco de dados prevalecem sobre os flags de ativação antigos do `.env`.
+O `.env` permanece como fallback para instalações sem uma escolha persistida.
 
 A imagem do controlador precisa estar publicada no GHCR antes de
 ativar o perfil `control` em produção. Nunca habilite o controlador
