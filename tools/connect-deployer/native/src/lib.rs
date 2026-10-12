@@ -880,6 +880,7 @@ pub struct GuiGenerateRequest {
     pub traccar_auth: String,
     pub traccar_token: String,
     pub traccar_admin_email: String,
+    pub traccar_dedicated: bool,
     pub server_url: String,
     pub docs_url: String,
     pub project_name: String,
@@ -908,6 +909,7 @@ pub struct GuiInstallation {
     pub public_url: String,
     pub reused_secrets: usize,
     pub has_traccar_token: bool,
+    pub traccar_database_mode: String,
 }
 
 pub fn gui_inspect(directory: impl AsRef<Path>) -> Result<GuiInstallation, String> {
@@ -931,6 +933,7 @@ pub fn gui_inspect(directory: impl AsRef<Path>) -> Result<GuiInstallation, Strin
         public_url: vars.get("SERVER_URL"),
         reused_secrets: SECRET_KEYS.iter().filter(|key| !is_placeholder(&vars.get(key))).count(),
         has_traccar_token: !vars.get("TRACCAR_TOKEN").is_empty(),
+        traccar_database_mode: { let x = vars.get("TRACCAR_DATABASE_MODE"); if x.is_empty() { "dedicated".to_string() } else { x } },
     })
 }
 
@@ -958,7 +961,9 @@ pub fn gui_generate(request: GuiGenerateRequest) -> Result<GuiSummary, String> {
         server_url: (!request.server_url.is_empty()).then_some(request.server_url),
         docs_url: (!request.docs_url.is_empty()).then_some(request.docs_url),
         project_name: (!request.project_name.is_empty()).then_some(request.project_name),
-        sets: Vec::new(),
+        sets: if request.traccar_dedicated && request.modules.iter().any(|name| name == "traccar") {
+            vec!["TRACCAR_DATABASE_MODE=dedicated".to_string()]
+        } else { Vec::new() },
         force: request.force,
         json: false,
     };
