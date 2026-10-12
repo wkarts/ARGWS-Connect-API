@@ -260,10 +260,7 @@ export class ManagerOptionalServicesService {
     const rows: Setting[] = await this.delegate.findMany();
     const saved = new Map(rows.map((row) => [row.service, Boolean(row.enabled)]));
     return Object.fromEntries(
-      MANAGED_SERVICE_IDS.map((id) => [
-        id,
-        this.pendingAtBoot.has(id) ? false : (saved.get(id) ?? envEnabled(id)),
-      ]),
+      MANAGED_SERVICE_IDS.map((id) => [id, this.pendingAtBoot.has(id) ? false : (saved.get(id) ?? envEnabled(id))]),
     );
   }
 
