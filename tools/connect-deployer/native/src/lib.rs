@@ -760,6 +760,7 @@ pub struct GuiGenerateRequest {
     pub server_url: String,
     pub docs_url: String,
     pub project_name: String,
+    pub service_control_stack_host_path: String,
     pub force: bool,
 }
 
@@ -800,7 +801,11 @@ pub fn gui_generate(request: GuiGenerateRequest) -> Result<GuiSummary, String> {
         server_url: (!request.server_url.is_empty()).then_some(request.server_url),
         docs_url: (!request.docs_url.is_empty()).then_some(request.docs_url),
         project_name: (!request.project_name.is_empty()).then_some(request.project_name),
-        sets: Vec::new(),
+        sets: if request.service_control_stack_host_path.is_empty() {
+            Vec::new()
+        } else {
+            vec![format!("SERVICE_CONTROL_STACK_HOST_PATH={}", request.service_control_stack_host_path)]
+        },
         force: request.force,
         json: false,
     };
