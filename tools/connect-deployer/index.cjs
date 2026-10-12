@@ -317,7 +317,7 @@ function build(options) {
     values.get('PUSHER_ENABLED') === 'true' ? 'pusher' : '',
     values.get('SQS_ENABLED') === 'true' ? 'sqs' : '',
   ].filter(Boolean).join(',');
-  const modules = parseModules(options.modules === undefined ? configured : options.modules);
+  const modules = parseModules(options.modules === undefined ? (base.imported ? configured : 'operations,traccar,transcription') : options.modules);
   const generated = new Set();
   const updates = {};
 
@@ -366,7 +366,7 @@ function build(options) {
     }
   }
 
-  if (!options.fromEnv) {
+  if (!base.imported) {
     for (const key of ['TRACCAR_ADMIN_PASSWORD', 'TRACCAR_DATABASE_PASSWORD']) {
       if (isPlaceholder(envValue(values, key))) {
         values.set(key, secret());
@@ -418,6 +418,20 @@ function build(options) {
   }
 
   for (const [key, value] of Object.entries(updates)) values.set(key, value);
+  if (!base.imported && modules.includes('traccar')) {
+    const dbMode = envValue(values, 'TRACCAR_DATABASE_MODE') || 'shared';
+    if (!['shared', 'dedicated'].includes(dbMode)) fail('TRACCAR_DATABASE_MODE deve ser shared ou dedicated');
+    const project = envValue(values, 'COMPOSE_PROJECT_NAME');
+    const primaryHost = base.flavor === 'canonical' ? 'postgres-argws-connect-canonical' : 'postgres-' + project;
+    const legacyHost = base.flavor === 'canonical' ? 'traccar-postgres-argws-connect-canonical' : 'traccar-postgres-' + project;
+    const expectedHost = dbMode === 'shared' ? primaryHost : legacyHost;
+    const existingHost = envValue(values, 'TRACCAR_DATABASE_HOST');
+    if (!options.sets?.some((entry) => entry.startsWith('TRACCAR_DATABASE_HOST=')) &&
+        (!existingHost || existingHost === primaryHost || existingHost === legacyHost)) {
+      values.set('TRACCAR_DATABASE_HOST', expectedHost);
+    }
+    values.set('TRACCAR_LEGACY_DB_PROFILE', dbMode === 'shared' ? 'traccar-dedicated' : 'traccar');
+  }
   if (modules.includes('traccar') && traccarAuth === 'credentials' && envValue(values, 'TRACCAR_TOKEN')) {
     fail('TRACCAR_TOKEN esta preenchido, mas o modo credentials foi escolhido; use --traccar-auth token para importar um token existente');
   }
