@@ -380,6 +380,71 @@ unsafe fn choose_output(hwnd: H) -> Result<(), String> {
     result
 }
 
+unsafe fn choose_import(hwnd: H) -> Result<(), String> {
+    let mut display = [0u16; 260];
+    let title = wide("Selecione a pasta local com compose.yaml e .env");
+    let mut info = BrowseInfo {
+        owner: hwnd,
+        root: null_mut(),
+        display_name: display.as_mut_ptr(),
+        title: title.as_ptr(),
+        flags: 0x0041,
+        callback: None,
+        data: 0,
+        image: 0,
+    };
+    let item = SHBrowseForFolderW(&mut info);
+    if item.is_null() {
+        return Ok(());
+    }
+    let mut path = [0u16; 32768];
+    let result = if SHGetPathFromIDListW(item, path.as_mut_ptr()) != 0 {
+        let length = path.iter().position(|value| *value == 0).unwrap_or(path.len());
+        let value = String::from_utf16_lossy(&path[..length]);
+        set_text(hwnd, ID_IMPORT_DIR, &value);
+        Ok(())
+    } else {
+        Err("Não foi possível obter a pasta escolhida.".to_string())
+    };
+    CoTaskMemFree(item);
+    result
+}
+
+unsafe fn read_import(hwnd: H) -> Result<(), String> {
+    let dir = text(hwnd, ID_IMPORT_DIR);
+    if dir.trim().is_empty() { return Err("Escolha uma pasta local para importar.".into()) }
+    let report = gui_inspect(dir.trim())?;
+    set_text(hwnd, ID_PROJECT_NAME, &report.project);
+    set_text(hwnd, ID_SERVER_URL, &report.public_url);
+    if let Some(index) = argws_connect_deployer::GUI_FLAVORS.iter()
+        .position(|flavor| *flavor == report.flavor) {
+        SendMessageW(GetDlgItem(hwnd, ID_FLAVOR), CB_SETCURSEL, index, 0);
+    }
+    for (id, name) in [
+        (ID_OPERATIONS, "operations"), (ID_NATS, "nats"), (ID_KAFKA, "kafka"),
+        (ID_EXTENDED, "extended"), (ID_MYSQL, "mysql"), (ID_TRACCAR, "traccar"),
+        (ID_TRANSCRIPTION, "transcription"), (ID_PUSHER, "pusher"), (ID_SQS, "sqs"),
+    ] {
+        SendMessageW(GetDlgItem(hwnd, id), 0x00f1,
+            usize::from(report.modules.iter().any(|item| item == name)), 0);
+    }
+    if report.has_traccar_token {
+        SendMessageW(GetDlgItem(hwnd, ID_CREDENTIALS), 0x00f1, 0, 0);
+        SendMessageW(GetDlgItem(hwnd, ID_TOKEN_MODE), 0x00f1, 1, 0);
+        // Tokens remain solely in the imported .env; never show them in the UI.
+        set_text(hwnd, ID_TOKEN, "");
+        SendMessageW(GetDlgItem(hwnd, ID_TOKEN), EM_SETREADONLY, 1, 0);
+    } else {
+        SendMessageW(GetDlgItem(hwnd, ID_CREDENTIALS), 0x00f1, 1, 0);
+        SendMessageW(GetDlgItem(hwnd, ID_TOKEN_MODE), 0x00f1, 0, 0);
+    }
+    set_status(&format!(
+        "Importação local: {} | banco {} | {} módulos | {} segredos reutilizáveis. SSH não utilizado.",
+        report.flavor, report.database_provider, report.modules.len(), report.reused_secrets,
+    ));
+    Ok(())
+}
+
 unsafe fn open_output(hwnd: H) -> Result<(), String> {
     let value = text(hwnd, ID_OUTPUT);
     if value.trim().is_empty() {
@@ -431,12 +496,15 @@ unsafe fn request(hwnd: H) -> Result<GuiGenerateRequest, String> {
         "credentials".to_string()
     };
     let optional_path = text(hwnd, ID_FROM_ENV);
+    let import_dir = text(hwnd, ID_IMPORT_DIR);
     Ok(GuiGenerateRequest {
         flavor: text(hwnd, ID_FLAVOR),
         modules,
         output: PathBuf::from(output.trim()),
-        from_env: (!optional_path.trim().is_empty()).then(|| PathBuf::from(optional_path.trim())),
-        traccar_auth: auth,
+        from_env: (import_dir.trim().is_empty() && !optional_path.trim().is_empty())
+            .then(|| PathBuf::from(optional_path.trim())),
+        import_dir: (!import_dir.trim().is_empty()).then(|| PathBuf::from(import_dir.trim())),
+        traccar_auth: if !import_dir.trim().is_empty() { String::new() } else { auth },
         traccar_token: text(hwnd, ID_TOKEN).trim().to_string(),
         traccar_admin_email: String::new(),
         server_url: text(hwnd, ID_SERVER_URL).trim().to_string(),
@@ -599,9 +667,13 @@ unsafe extern "system" fn procedure(hwnd: H, message: u32, wparam: usize, _lpara
                     }
                 }
                 ID_BROWSE => {
-                    if let Err(error) = choose_output(hwnd) {
-                        alert(hwnd, &error);
-                    }
+                    if let Err(error) = choose_output(hwnd) { alert(hwnd, &error); }
+                }
+                ID_BROWSE_IMPORT => {
+                    if let Err(error) = choose_import(hwnd) { alert(hwnd, &error); }
+                }
+                ID_READ_IMPORT => {
+                    if let Err(error) = read_import(hwnd) { alert(hwnd, &error); }
                 }
                 ID_CREDENTIALS => {
                     SendMessageW(GetDlgItem(hwnd, ID_CREDENTIALS), 0x00f1, 1, 0);
