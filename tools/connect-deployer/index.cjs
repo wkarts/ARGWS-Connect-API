@@ -440,7 +440,9 @@ function build(options) {
     fail('modo token exige um TRACCAR_TOKEN valido');
   }
   const retiredSpeechKeys = new Set(["SPEECH_WORKER_MODE", "SPEECH_WORKER_CONCURRENCY", "TRANSCRIPTION_WORKER_CONCURRENCY", "SPEECH_TRANSCRIPTION_REPLICAS", "SPEECH_DICTATION_REPLICAS", "DICTATION_WORKER_CONCURRENCY", "ARGWS_CONNECT_TRANSCRIPTION_WORKER_IMAGE", "SPEECH_WORKER_MEMORY", "SPEECH_WORKER_CPUS", "TRANSCRIPTION_WORKER_MEMORY", "TRANSCRIPTION_WORKER_CPUS", "TRANSCRIPTION_WORKER_TMPFS_SIZE", "SPEECH_SYNC_MODEL_CACHE", "TRANSCRIPTION_MODEL_STORAGE_PREFIX", "TRANSCRIPTION_MODEL_CACHE_DIR"]);
-  if (!base.imported) for (const key of retiredSpeechKeys) values.delete(key);
+  if (!base.imported) for (const key of retiredSpeechKeys) {
+    if (!(options.sets || []).some((assignment) => assignment.startsWith(`${key}=`))) values.delete(key);
+  }
   const cleanBaseEnv = base.imported ? base.env : base.env.split('\n').filter((line) => !retiredSpeechKeys.has(line.trim().split('=', 1)[0])).join('\n');
   const finalEnv = compactNewEnv(setEnv(cleanBaseEnv, Object.fromEntries(values)), options);
   const deployedCompose = base.compose;
