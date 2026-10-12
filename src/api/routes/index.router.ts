@@ -175,7 +175,8 @@ if (metricsConfig.ENABLED) {
   });
 }
 
-if (!serverConfig.DISABLE_MANAGER) router.use('/manager', new ViewsRouter(managerEmbeddingService, managerOptionalServicesService).router);
+if (!serverConfig.DISABLE_MANAGER)
+  router.use('/manager', new ViewsRouter(managerEmbeddingService, managerOptionalServicesService).router);
 
 const managerAssetsPath = path.join(process.cwd(), 'manager', 'dist', 'assets');
 router.use(
