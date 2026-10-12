@@ -63,7 +63,8 @@ jobs:
           set -euo pipefail
           git add -- .env.example env.example deploy/develop/env.example deploy/production/env.example \
             deploy/homologation/env.example deploy/canonical/env.example deploy/dockge/env.example \
-            deploy/cloudpanel/env.example deploy/fersoft/develop/env.example \
+            deploy/cloudpanel/env.example deploy/cloudpanel/.env.example deploy/dockge/.env.example \
+            deploy/fersoft/develop/env.example \
             deploy/fersoft/production/env.example deploy/fersoft/README.md
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
