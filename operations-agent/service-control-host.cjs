@@ -16,7 +16,7 @@ const runFile = promisify(execFile);
 
 const GROUPS = Object.freeze({
   kafka: { profile: 'kafka', services: ['volume-init', 'zookeeper', 'kafka'] },
-  traccar: { profile: 'traccar', services: ['traccar-db-prepare', 'traccar', 'traccar-bootstrap'] },
+  traccar: { profile: 'traccar', services: ['traccar-postgres', 'traccar', 'traccar-bootstrap'] },
   nats: { profile: 'nats', services: ['nats'] },
   transcription: { profile: 'transcription', services: ['transcription-service'] },
 });
@@ -25,15 +25,13 @@ function validateProject(value) {
   if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9_-]{2,79}$/.test(value)) throw new Error('Invalid project');
   return value;
 }
-function groupServices(project, group, composeServices = null, traccarMode = 'dedicated') {
+function groupServices(project, group, composeServices = null) {
   validateProject(project);
   const definition = GROUPS[group];
   if (!definition) throw new Error('Unknown optional service');
-  const services = group === 'traccar' && traccarMode !== 'shared'
-    ? ['traccar-postgres', ...definition.services] : definition.services;
   return {
     profile: definition.profile,
-    names: services.map((name) => {
+    names: definition.services.map((name) => {
       if (!composeServices) return name + '-' + project;
       const candidates = [name, name + '-' + project].filter((candidate) =>
         Object.hasOwn(composeServices, candidate));
@@ -71,9 +69,7 @@ function optionsFromEnvironment(env = process.env) {
     if (typeof token !== 'string' || token.length < 32 || token.length > 256 || /CHANGE_ME/i.test(token))
     throw new Error('Service control token requires an independent high-entropy secret');
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid service-control port');
-  const traccarMode = env.SERVICE_CONTROL_TRACCAR_DATABASE_MODE || 'dedicated';
-  if (!['dedicated', 'shared'].includes(traccarMode)) throw new Error('Invalid Traccar database mode');
-  return { project, directory: realDirectory, composeFile, token, port, traccarMode };
+  return { project, directory: realDirectory, composeFile, token, port };
 }
 function authorized(received, expected) {
   if (typeof received !== 'string' || typeof expected !== 'string' || expected.length < 32)
@@ -98,22 +94,21 @@ function createExecutor(config, transport = runFile) {
 async function inspectServices(group, config, execute) {
   const inventory = JSON.parse(await execute(composeArgs(config.project, GROUPS[group].profile, 'config', '--format', 'json'), 30000));
   if (inventory.name !== config.project) throw new Error('Compose project identity mismatch');
-  const { profile, names } = groupServices(config.project, group, inventory.services, config.traccarMode);
+  const { profile, names } = groupServices(config.project, group, inventory.services);
   const services = [];
   for (const name of names) {
     const ids = await execute(composeArgs(config.project, profile, 'ps', '-a', '-q', name), 15000);
     if (!ids) { services.push({ name, state: 'absent', health: null }); continue; }
     const id = ids.split(/\s+/)[0];
     const detail = JSON.parse(await execute(['inspect', '--format', '{{json .State}}', id], 15000));
-    const completed = name.startsWith('traccar-db-prepare') && detail.Status === 'exited' && detail.ExitCode === 0;
     services.push({
       name,
-      state: completed ? 'completed' : detail.Running ? 'running' : String(detail.Status || 'stopped'),
+      state: detail.Running ? 'running' : String(detail.Status || 'stopped'),
       health: detail.Health && typeof detail.Health.Status === 'string' ? detail.Health.Status : null,
     });
   }
   const active = services.some((service) => service.state === 'running');
-  const healthy = services.every((service) => (service.state === 'running' || service.state === 'completed') &&
+  const healthy = services.every((service) => service.state === 'running' &&
     (!service.health || service.health === 'healthy'));
   return { service: group, active, healthy, components: services };
 }
@@ -143,7 +138,7 @@ function makeHandler(config, execute) {
         composeArgs(config.project, profile, 'config', '--format', 'json'), 30000,
       ));
       if (rendered.name !== config.project) throw new Error('Compose project identity mismatch');
-      const { names } = groupServices(config.project, group, rendered.services, config.traccarMode);
+      const { names } = groupServices(config.project, group, rendered.services);
       const order = action === 'start' ? names : [...names].reverse();
       for (const name of order) {
         if (action === 'start') {
@@ -158,8 +153,7 @@ function makeHandler(config, execute) {
             const ids = await execute(composeArgs(config.project, profile, 'ps', '-a', '-q', name), 15000);
             if (ids) {
               const current = JSON.parse(await execute(['inspect', '--format', '{{json .State}}', ids.split(/\s+/)[0]], 15000));
-              if ((current.Running && (!current.Health || current.Health.Status === 'healthy')) ||
-                  (name.startsWith('traccar-db-prepare') && current.Status === 'exited' && current.ExitCode === 0)) {
+              if (current.Running && (!current.Health || current.Health.Status === 'healthy')) {
                 ready = true; break;
               }
               if (current.Health?.Status === 'unhealthy' || current.Status === 'exited') break;
