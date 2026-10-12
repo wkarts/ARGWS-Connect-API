@@ -48,16 +48,17 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
 
     def test_fersoft_production_is_complete_but_optional_by_default(self):
         environment = env_values(ROOT / 'deploy/fersoft/production/env.example')
-        self.assertEqual(environment['COMPOSE_PROFILES'], 'operations')
+        self.assertEqual(environment['COMPOSE_PROFILES'], 'operations,mysql')
         self.assertEqual(environment['OPERATIONS_ENABLED'], 'true')
         for key in (
             'NATS_ENABLED', 'KAFKA_ENABLED', 'KAFKA_AUTO_CREATE_TOPICS',
-            'MYSQL_SERVICE_ENABLED', 'TRACCAR_ENABLED',
+            'TRACCAR_ENABLED',
             'TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED',
             'MANAGER_FEATURE_TRANSCRIPTION', 'DICTATION_ENABLED',
         ):
             self.assertEqual(environment[key], 'false', key)
         self.assertEqual(environment['TRACCAR_MODE'], 'disabled')
+        self.assertEqual(environment['MYSQL_SERVICE_ENABLED'], 'true')
         self.assertEqual(environment['TRACCAR_REPLICAS'], '0')
         self.assertEqual(environment['FINDHUB_MIN_TRACKING_INTERVAL_SECONDS'], '30')
         self.assertNotIn('SPEECH_TRANSCRIPTION_REPLICAS', environment)
@@ -84,7 +85,6 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
             'nats': ['nats', 'extended'],
             'zookeeper': ['kafka', 'extended'],
             'kafka': ['kafka', 'extended'],
-            'mysql': ['mysql'],
             'traccar': ['traccar'],
             'traccar-postgres': ['traccar'],
             'traccar-bootstrap': ['traccar'],
@@ -100,6 +100,9 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
         self.assertEqual(
             services['operations-fersoft-connect-production']['profiles'], ['operations']
         )
+        self.assertEqual(services['mysql-fersoft-connect-production']['profiles'], ['mysql'])
+        self.assertIn('mysql', environment['COMPOSE_PROFILES'].split(','))
+        self.assertNotIn('profiles', services['postgres-fersoft-connect-production'])
         self.assertNotIn('ports', services['docs-fersoft-connect-production'])
         self.assertNotIn('TRACCAR_PUBLIC_URL', services['api-fersoft-connect-production']['environment'])
         volume_init = services['volume-init-fersoft-connect-production']
