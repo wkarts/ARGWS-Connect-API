@@ -184,7 +184,7 @@ def main():
         for relative in changed:
             target = ROOT / relative
             before = target.read_text(encoding='utf-8') if target.exists() else ''
-            lines = list(difflib.unified_diff(before.splitlines(keepends=True), expected[relative].splitlines(keepends=True),
+            lines = list(difflib.unified_diff(before.splitlines(keepends=True), expected[Path(relative)].splitlines(keepends=True),
                                               fromfile=str(relative), tofile=str(relative) + ' (generated)'))
             print(''.join(lines[:80]))
         raise SystemExit('Deploys Fersoft desatualizados: ' + ', '.join(changed))
