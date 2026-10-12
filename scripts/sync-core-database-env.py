@@ -46,6 +46,11 @@ def generate(root: Path = ROOT) -> dict[str, str]:
         expected_profiles = 'mysql' if path == 'deploy/canonical/env.example' else 'operations,mysql'
         new = replace_one(old, 'COMPOSE_PROFILES', expected_profiles)
         new = replace_one(new, 'MYSQL_SERVICE_ENABLED', 'true')
+        if path == 'deploy/canonical/env.example':
+            new = replace_one(new, 'SERVICE_CONTROL_URL', 'http://service-control:8787')
+            new = replace_one(new, 'SERVICE_CONTROL_TOKEN', '')
+            new = replace_one(new, 'SERVICE_CONTROL_STACK_HOST_PATH', '')
+            new = replace_one(new, 'SERVICE_CONTROL_IMAGE', 'ghcr.io/wkarts/argws-connect-service-control:main')
         updates[path] = new
     return updates
 
