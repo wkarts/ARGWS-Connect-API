@@ -107,9 +107,23 @@ async function inspectServices(group, config, execute) {
 }
 function makeHandler(config, execute) {
   let busy = false;
+  let lastStatus = Promise.resolve();
+  const cache = new Map();
+  const serializedStatus = (id) => {
+    const existing = cache.get(id);
+    if (existing && Date.now() - existing.when < 2500) return Promise.resolve(existing.value);
+    const read = () => inspectServices(id, config, execute).then((value) => {
+      cache.set(id, { when: Date.now(), value });
+      return value;
+    });
+    const next = lastStatus.then(read, read);
+    lastStatus = next.then(() => undefined, () => undefined);
+    return next;
+  };
   async function transition(group, action) {
     if (busy) return { status: 409, payload: { error: 'Another service operation is in progress' } };
     busy = true;
+    cache.clear();
     try {
       const { profile } = groupServices(config.project, group);
       // Preflight the configured project and services before running any Docker mutation.
@@ -151,6 +165,7 @@ function makeHandler(config, execute) {
       return { status: 503, payload: { error: 'Service operation failed; check host agent logs' } };
     } finally {
       busy = false;
+      cache.clear();
     }
   }
   return async (req, res) => {
@@ -165,7 +180,8 @@ function makeHandler(config, execute) {
     const match = /^\/v1\/services\/(kafka|traccar|nats|transcription)(?:\/(start|stop))?$/.exec(req.url || '');
     if (!match) return send(404, { error: 'Unknown resource' });
     if (req.method === 'GET' && !match[2]) {
-      try { return send(200, await inspectServices(match[1], config, execute)); }
+      if (busy) return send(409, { error: 'Service transition in progress' });
+      try { return send(200, await serializedStatus(match[1])); }
       catch { return send(503, { error: 'Docker status unavailable' }); }
     }
     if (req.method !== 'POST' || !match[2]) return send(405, { error: 'Method not allowed' });
