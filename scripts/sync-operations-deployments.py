@@ -189,8 +189,8 @@ def ensure_service_controller(text, api, network, compose_path):
     tmpfs: ["/tmp:size=16m"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 160m
-    cpus: "0.30"
+    mem_limit: 256m
+    cpus: "0.40"
     pids_limit: 64
     environment:
       SERVICE_CONTROL_PROJECT: ${{COMPOSE_PROJECT_NAME:-{default_project}}}
