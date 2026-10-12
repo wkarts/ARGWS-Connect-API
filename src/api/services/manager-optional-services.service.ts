@@ -198,7 +198,15 @@ export class ManagerOptionalServicesService {
       if (!knownService(row.service)) continue;
       if (row.service === 'traccar' && process.env.TRACCAR_MODE === 'external') continue;
       if (row.pendingDisable) {
-        if (row.service === 'transcription' && (await this.usage(row.service)) > 0) {
+        // Scheduling is not an authorization to interrupt live consumers.
+        // Keep all transports available when any persisted binding or job exists.
+        let consumers = 1;
+        try {
+          consumers = await this.usage(row.service);
+        } catch {
+          // Query failure must not disable a live feature.
+        }
+        if (consumers > 0) {
           this.applyLocal(row.service, true);
           continue;
         }
@@ -225,7 +233,9 @@ export class ManagerOptionalServicesService {
         if (row.pendingDisable) {
           // Scheduled shutdowns are consumed only after a NEW API boot.
           if (!this.pendingAtBoot.has(id)) continue;
-          if (id === 'transcription' && (await this.usage(id)) > 0) continue;
+          // Recheck all integrations at boot, not just speech. A scheduled
+          // disable cannot orphan messaging, tracking or audio bindings.
+          if ((await this.usage(id)) > 0) continue;
           if (containerService(id)) {
             const actual = await serviceControlClient.status(id);
             if (actual.active) {
