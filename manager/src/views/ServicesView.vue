@@ -21,7 +21,7 @@ const sorted = computed(() => items.value)
 
 function stateLabel(item: OptionalServiceItem) {
   if (item.pendingDisable) return 'Desativação agendada'
-  if (item.status === 'unmanaged') return 'Controlador indisponível'
+  if (item.status === 'unmanaged') return 'Controle da stack indisponível'
   if (item.status === 'degraded') return 'Iniciando ou com problemas'
   if (item.status === 'active') return item.kind === 'integration' ? 'Integração ativa' : 'Em execução'
   return item.kind === 'integration' ? 'Integração desativada' : 'Parado'
@@ -84,7 +84,7 @@ onMounted(reload)
 
     <div class="service-note">
       <AppIcon name="shield" :size="18" />
-      <span>PostgreSQL e MySQL são serviços de infraestrutura e não podem ser interrompidos nesta tela. O controle Docker utiliza um agente restrito no host. Pusher e SQS funcionam dentro da API, sem containers próprios.</span>
+      <span>PostgreSQL e MySQL são serviços de infraestrutura e não podem ser interrompidos nesta tela. O controle Docker utiliza um serviço isolado na própria stack Compose, sem instalar agentes no Linux. Pusher e SQS funcionam dentro da API, sem containers próprios.</span>
     </div>
     <div v-if="feedback" class="alert success">{{ feedback }}</div>
     <div v-if="error" class="alert error">{{ error }}</div>
