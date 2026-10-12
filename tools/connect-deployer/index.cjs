@@ -296,6 +296,7 @@ function build(options) {
 
   for (const key of SECRET_KEYS) {
     if (key === 'OPERATIONS_INTERNAL_TOKEN' && !modules.includes('operations')) continue;
+    if (key === 'SERVICE_CONTROL_TOKEN' && !modules.includes('control')) continue;
     if (isPlaceholder(envValue(values, key)) && (key !== 'TRACCAR_ADMIN_PASSWORD' && key !== 'TRACCAR_DATABASE_PASSWORD')) {
       values.set(key, secret());
       generated.add(key);
