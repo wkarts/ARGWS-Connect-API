@@ -12,6 +12,7 @@ FILES = (
     '.env.example',
     'env.example',
     'deploy/develop/env.example',
+    'deploy/canary/env.example',
     'deploy/production/env.example',
     'deploy/homologation/env.example',
     'deploy/canonical/env.example',
