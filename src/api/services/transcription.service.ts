@@ -187,8 +187,7 @@ export class TranscriptionService {
   public async shutdown(): Promise<void> {
     process.env.SPEECH_ENABLED = 'false';
     process.env.TRANSCRIPTION_ENABLED = 'false';
-    for (const timer of [this.reconnectTimer, this.outboxTimer, this.sourceCleanupTimer,
-      this.staleRecoveryTimer]) {
+    for (const timer of [this.reconnectTimer, this.outboxTimer, this.sourceCleanupTimer, this.staleRecoveryTimer]) {
       if (timer) clearTimeout(timer);
     }
     this.reconnectTimer = null;
