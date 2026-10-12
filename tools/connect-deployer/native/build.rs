@@ -6,6 +6,7 @@ use std::{
 
 const TEMPLATES: &[(&str, &str, &str, &str)] = &[
     ("develop", "develop", "deploy/develop/compose.yaml", "deploy/develop/env.example"),
+    ("canary", "develop", "deploy/canary/compose.yaml", "deploy/canary/env.example"),
     ("homologation", "develop", "deploy/homologation/compose.yaml", "deploy/homologation/env.example"),
     ("production", "latest", "deploy/production/compose.yaml", "deploy/production/env.example"),
     ("canonical", "1.3.0", "deploy/canonical/compose.yaml", "deploy/canonical/env.example"),
