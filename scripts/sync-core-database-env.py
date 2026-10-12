@@ -44,20 +44,19 @@ def generate(root: Path = ROOT) -> dict[str, str]:
     updates = {}
     for path in FILES:
         old = (root / path).read_text(encoding='utf-8')
-        expected_profiles = ('traccar,transcription' if path == 'deploy/canonical/env.example'
-                             else 'operations,traccar,transcription')
+        expected_profiles = ('' if path == 'deploy/canonical/env.example' else 'operations')
         new = replace_one(old, 'COMPOSE_PROFILES', expected_profiles)
         # Only the example files are normalized. Upgrades never rewrite the
         # actual deployed .env or mutate provider-specific database volumes.
         for key, value in {
             'MYSQL_SERVICE_ENABLED': 'false',
-            'TRACCAR_ENABLED': 'true',
-            'TRACCAR_MODE': 'internal',
-            'TRACCAR_REPLICAS': '1',
-            'TRANSCRIPTION_ENABLED': 'true',
-            'SPEECH_ENABLED': 'true',
-            'DICTATION_ENABLED': 'true',
-            'MANAGER_FEATURE_TRANSCRIPTION': 'true',
+            'TRACCAR_ENABLED': 'false',
+            'TRACCAR_MODE': 'disabled',
+            'TRACCAR_REPLICAS': '0',
+            'TRANSCRIPTION_ENABLED': 'false',
+            'SPEECH_ENABLED': 'false',
+            'DICTATION_ENABLED': 'false',
+            'MANAGER_FEATURE_TRANSCRIPTION': 'false',
             'NATS_ENABLED': 'false',
             'KAFKA_ENABLED': 'false',
             'KAFKA_AUTO_CREATE_TOPICS': 'false',
