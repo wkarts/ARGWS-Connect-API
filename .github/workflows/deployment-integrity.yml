@@ -218,7 +218,7 @@ jobs:
               assert transcription_worker.get('environment', {}).get('SPEECH_GLOBAL_CONCURRENCY') == '1', f'{stack}: admissao global conservadora'
               assert not any('transcription-models' in str(mount) or '/home/node/.cache/huggingface' in str(mount) for mount in transcription_worker.get('volumes', [])), f'{stack}: worker nao pode montar cache de modelo no host'
               assert 'TRANSCRIPTION_MODEL_STORAGE_PREFIX' not in transcription_worker.get('environment', {}), f'{stack}: cache legado de modelo nao deve ser configurado'
-              speech_default = 'true'
+              speech_default = 'false'
               assert all(env.get(flag) == speech_default for flag in ('SPEECH_ENABLED', 'TRANSCRIPTION_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION')), f'{stack}: fala deve seguir o opt-in do canal'
               assert env.get('DICTATION_ENABLED') == speech_default, f'{stack}: ditado configuravel em todos os canais'
               assert any(mount.get('target') == '/models' for mount in api_service.get('volumes', [])), f'{stack}: modelo deve estar montado na API'
