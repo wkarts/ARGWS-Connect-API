@@ -82,7 +82,7 @@ async function main() {
   if (server?.registration) {
     await request('/api/server', 'PUT', { ...server, registration: false });
   }
-  console.log('Traccar internal administrator verified; existing users and credentials preserved.');
+  console.log('Traccar interno validado. Administrador autenticado, sem modificar usuários ou credenciais existentes.');
 }
 
 main().catch((error) => {
