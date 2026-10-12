@@ -166,6 +166,7 @@ const ID_OPERATIONS: i32 = 300;
 const ID_NATS: i32 = 301;
 const ID_KAFKA: i32 = 302;
 const ID_EXTENDED: i32 = 303;
+const ID_MYSQL: i32 = 304;
 const ID_TRACCAR: i32 = 305;
 const ID_TRANSCRIPTION: i32 = 306;
 const ID_CONTROL: i32 = 307;
@@ -411,6 +412,7 @@ unsafe fn request(hwnd: H) -> Result<GuiGenerateRequest, String> {
         (ID_NATS, "nats"),
         (ID_KAFKA, "kafka"),
         (ID_EXTENDED, "extended"),
+        (ID_MYSQL, "mysql"),
         (ID_TRACCAR, "traccar"),
         (ID_TRANSCRIPTION, "transcription"),
         (ID_CONTROL, "control"),
@@ -555,7 +557,7 @@ unsafe extern "system" fn procedure(hwnd: H, message: u32, wparam: usize, _lpara
             checkbox(hwnd, ID_NATS, "NATS", 330, 380, 100);
             checkbox(hwnd, ID_KAFKA, "Kafka", 440, 380, 100);
             checkbox(hwnd, ID_EXTENDED, "Extended", 550, 380, 120);
-            label(hwnd, "MySQL: sempre ativo", 670, 380, 170, 28);
+            checkbox(hwnd, ID_MYSQL, "MySQL (alternativo)", 670, 380, 160);
             checkbox(hwnd, ID_TRACCAR, "Traccar", 190, 412, 130);
             checkbox(hwnd, ID_TRANSCRIPTION, "Transcrição", 330, 412, 145);
             checkbox(hwnd, ID_CONTROL, "Controle Docker", 490, 412, 180);
