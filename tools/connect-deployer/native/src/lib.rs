@@ -398,6 +398,7 @@ fn compact_new_env(env_text: String, options: &Options) -> String {
     let optional_off = [
         "PUSHER_ENABLED", "SQS_ENABLED", "NATS_ENABLED", "KAFKA_ENABLED",
         "MYSQL_SERVICE_ENABLED", "KAFKA_AUTO_CREATE_TOPICS",
+        "TRANSCRIPTION_ENABLED", "SPEECH_ENABLED", "DICTATION_ENABLED", "MANAGER_FEATURE_TRANSCRIPTION",
     ];
     let explicit: HashSet<&str> = options.sets.iter().filter_map(|line| line.split_once('=').map(|(k, _)| k)).collect();
     let filtered = env_text.lines().filter(|line| {
