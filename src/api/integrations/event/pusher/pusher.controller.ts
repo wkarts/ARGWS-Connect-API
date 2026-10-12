@@ -117,7 +117,7 @@ export class PusherController extends EventController implements EventController
         useTLS: data.pusher.useTLS,
       },
     });
-    if (instance.enabled && instance.appId && instance.key && instance.secret && instance.cluster) {
+    if (this.status && instance.enabled && instance.appId && instance.key && instance.secret && instance.cluster) {
       this.pusherClients[instanceName] = new Pusher({
         appId: instance.appId,
         key: instance.key,
