@@ -1,97 +1,99 @@
-# Serviços e Recursos — política operacional
+# Serviços opcionais — somente Compose + .env
 
-## Catálogo administrável
+## Objetivo
 
-O painel oferece exatamente **Traccar, Pusher, SQS, Kafka/ZooKeeper, NATS e Transcrição e ditado**.
-PostgreSQL e MySQL são infraestrutura básica: não aparecem no painel e nenhum
-endpoint administrativo do controlador permite parar, reiniciar ou excluir seus containers.
-Nas instalações Docker Compose completas, os exemplos novos usam
-`COMPOSE_PROFILES=operations,mysql` e `MYSQL_SERVICE_ENABLED=true`;
-PostgreSQL já inicia como serviço principal. No Compose canônico o perfil padrão é
-`mysql`. Isso não altera os `.env` existentes nem realiza migração de dados.
-Swarm e instalações que utilizam bancos externos mantêm seu provisionamento próprio.
+Kafka/ZooKeeper, Traccar, NATS e transcrição continuam opcionais. Pusher e
+SQS são integrados ao runtime da API e não possuem containers próprios.
+PostgreSQL e MySQL são infraestrutura protegida, fora do catálogo de
+serviços opcionais e da lista de operações Docker autorizadas.
 
-Traccar, Kafka/ZooKeeper, NATS e transcrição têm containers opcionais;
-Pusher e SQS são transportes carregados dentro do processo Node.js, sem
-containers adicionais. Configurar/desabilitar Pusher ou SQS não aciona Docker.
+## Zero instalação no host Linux
 
-## Regras de desativação
+O controlador é um **serviço da própria stack**, definido no `compose.yaml`,
+com imagem `ghcr.io/wkarts/argws-connect-service-control` (canais `develop`
+e `main`). A imagem já contém Node.js, Docker CLI e o plugin Compose.
+Não há systemd, scripts executáveis, bibliotecas, agentes ou binários a
+instalar na VPS além do Docker/Compose usados pela stack.
 
-Um serviço em uso **não pode ser desativado imediatamente**. O backend verifica
-integrações configuradas por instância, uso global, vínculos Traccar e jobs de áudio
-em fila/processamento. Pusher e SQS verificam também entregas em andamento.
-Se qualquer contagem for positiva, a API responde HTTP 409 e nenhum container
-é parado. O campo `confirmImpact` legado não é uma autorização para interromper
-integrações ativas. Falhas ao consultar uso impedem o desligamento (fail closed).
+O serviço é ativado inicialmente pelo perfil Compose `control`; uma vez
+ativo, o Manager pode ligar e desligar os serviços autorizados e persistir
+a preferência no banco **sem novas mudanças no .env**.
 
-O administrador pode escolher **Programar desativação para a próxima inicialização**.
-Nesse caso a API grava `pendingDisable=true`, mantém `enabled=true` e não interrompe
-o processo atual. No boot seguinte, antes de inicializar transportes e WhatsApp, a
-preferência é carregada. O reconciliador confirma a parada e só então grava
-`enabled=false` e remove o agendamento. Falhas no agente host deixam o agendamento
-pendente para nova tentativa, sem alegar sucesso.
+Para a configuração inicial inclua no `.env` existente, sem sobrescrevê-lo:
 
-Quando há transcrições duráveis pendentes no momento do boot, a desativação da fala
-não é executada; os jobs continuam disponíveis. O agendamento permanece registrado
-até uma reinicialização segura posterior. Nenhum envio/recebimento de áudio depende
-do transcritor. O administrador pode cancelar um agendamento usando
-`enabled=true` com a versão atual.
-
-## Contratos administrativos
-
-- `GET /manager-api/v1/services` retorna somente os seis recursos, incluindo
-  `kind`, `usageCount`, `pendingDisable`, `status` e `manageable`.
-- `PUT /manager-api/v1/services/:service` recebe versão otimista, `enabled` e
-  opcionalmente `deferUntilRestart` para agendar desativação.
-- Alterações exigem chave administrativa global. Tokens por instância não podem
-  parar recursos globais; sem autorização o backend recusa a operação.
-- Alterações de MySQL/PostgreSQL não são aceitas nem no backend nem no agente.
-- Configurações e vínculos por instância nunca são excluídos por esse fluxo.
-
-## Agente Docker seguro
-
-A API acessa um único socket Unix, protegido por permissões de arquivo,
-sem montar `/var/run/docker.sock` no container. O agente do host usa um projeto
-Compose fixo e uma lista estática de serviços autorizados. Ele não aceita
-nomes de container, caminhos, comandos, remoções de volumes ou IDs externos
-nas requisições do Manager.
-
-Para ativar o controle de containers, é necessária **uma instalação inicial**
-do agente no host Docker/systemd. Depois dessa instalação, alternar recursos
-no Manager não exige editar manualmente `.env`:
-
-```bash
-bash scripts/install-service-control-host.sh /caminho/da/stack/argws-connect-develop argws-connect-develop
-bash scripts/install-service-control-host.sh /caminho/da/stack/argws-connect-production argws-connect-production
+```dotenv
+COMPOSE_PROFILES=operations,mysql,control
+SERVICE_CONTROL_URL=http://service-control:8787
+SERVICE_CONTROL_TOKEN=<segredo exclusivo de 32 ou mais caracteres>
+SERVICE_CONTROL_STACK_HOST_PATH=/caminho/absoluto/da/stack-no-host
 ```
 
-O agente depende de Node.js 20+, Docker Compose v2 e systemd no host. É um
-componente privilegiado e deve ser auditado e instalado apenas em hosts confiáveis.
-Sem agente instalado, os serviços Docker são apresentados como indisponíveis
-para ativação imediata; o agendamento pode permanecer pendente até a instalação.
+Em instalações que não utilizam `operations`, preserve os demais perfis e
+acrescente apenas `control` ao valor atual. O diretório absoluto deve ser o
+local onde se encontram o `compose.yaml` (ou variante de Compose usada pela
+stack) e o `.env`. O mesmo caminho é montado dentro do container para que
+os volumes relativos sejam resolvidos corretamente pelo Docker do host.
 
-Traccar interno exige que as credenciais administrativas e do PostgreSQL dedicado
-sejam provisionadas previamente. Esse preparo inicial não está automatizado
-no Manager; jamais gere segredos novos sobre volumes Traccar existentes.
+Use o token aleatório fornecido pelo Deployer ou gere um segredo de alta
+entropia; não reutilize a chave pública da API, credenciais WhatsApp ou
+o token do Manager. O token nunca é devolvido ao navegador.
 
-## Atualizações e rollback
+**Segurança:** o controlador tem acesso a `/var/run/docker.sock`, que é uma
+capacidade equivalente a administração do host. Esse socket existe apenas
+no container especializado, não na API, no Manager ou em outros serviços.
+O controlador só aceita quatro grupos fixos, exige token e confirma o
+projeto Docker antes de cada operação. Não publica portas no host, nem
+aceita nomes de containers, imagens, comandos ou caminhos enviados
+pelo navegador. Mantenha acesso root/administrador restrito ao host e à
+configuração Compose; não exponha a rede interna do controlador.
 
-Use `scripts/update-connect-stack.sh` para atualizar seletivamente um serviço
-após pull. Nunca execute `down -v`, `prune` ou exclusão de volumes para alternar
-módulos. Preserve project name, volumes, sessões, modelos de voz, credenciais
-e filas; não sobreponha um update externo a uma alteração do Manager.
+## Ciclo de vida
 
-Os comandos de sincronização abaixo atuam **apenas nos exemplos versionados**:
+- `GET /manager-api/v1/services` apresenta estado desejado, estado real,
+  vínculos e contagem de tarefas pendentes.
+- `PUT /manager-api/v1/services/:service` atualiza a preferência global
+  com controle de versão e autorização administrativa.
+- Desativação imediata é proibida enquanto houver integrações vinculadas,
+  tarefas ou mensagens pendentes. Não elimina configurações ou volumes.
+- O administrador pode agendar `pendingDisable` para a próxima inicialização.
+  O estado atual permanece ativo; no próximo boot o reconciliador verifica
+  pré-condições e executa a parada. Jobs persistentes de transcrição não
+  são interrompidos; se permanecerem pendentes, o agendamento fica ativo.
+- O agendamento pode ser cancelado. Falhas de host deixam o estado como
+  pendente ou degradado e não alegam conclusão.
+
+## Implantação sem down geral
+
+Primeiro faça o pull das imagens e suba o controlador junto da stack
+com `docker compose --profile control up -d service-control`,
+respeitando o nome exato da variante de Compose.
+A operação não necessita de outro arquivo no host e não exige que
+os serviços Kafka/Traccar/transcrição estejam iniciados.
+Depois disso o Manager controla a ativação dos módulos.
+
+A imagem do controlador precisa estar publicada no GHCR antes de
+ativar o perfil `control` em produção. Nunca habilite o controlador
+antes de validar a imagem, a rede isolada, a política de acesso
+e o caminho do projeto Docker.
+
+Não use `docker compose down -v`, `prune` ou exclusão de volumes
+para alternar serviços. Preserve os identificadores de projeto,
+bancos, arquivos, filas, mídia, sessões e tokens da instalação.
+
+## Distribuições e validações
+
+São suportados os Compose de Develop, Production, Homologation, Dockge,
+CloudPanel, Canonical e FERSOFT. As variantes Swarm exigem controlador
+específico para Docker Services e não recebem o agente Compose.
 
 ```bash
+node --test test/service-control-host.test.cjs
+node --test test/manager-optional-services.test.cjs
 python3 scripts/sync-operations-deployments.py --check
-python3 scripts/sync-traccar-deployments.py --check
 python3 scripts/sync-fersoft-deployments.py --check
 python3 scripts/sync-core-database-env.py --check
-node --test test/manager-optional-services.test.cjs test/service-control-host.test.cjs
 ```
 
-Homologue primeiro Develop, depois Production e demais distribuições (Dockge,
-CloudPanel, FERSOFT e Swarm). Para Swarm, o provisionamento dos bancos e a
-administração dos containers seguem seus contratos próprios: o agente Compose
-não deve tentar administrar uma stack Swarm.
+Os comandos de sincronização acima são ferramentas do repositório/CI,
+**não** requisitos de instalação na VPS. O Deployer continua entregando
+somente `compose.yaml` e `.env`.
