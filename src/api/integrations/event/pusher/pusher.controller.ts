@@ -9,6 +9,7 @@ import Pusher from 'pusher';
 import { EmitData, EventController, EventControllerInterface } from '../event.controller';
 export class PusherController extends EventController implements EventControllerInterface {
   private readonly logger = new Logger('PusherController');
+  private readonly pendingDeliveries = new Set<Promise<void>>();
   private pusherClients: { [instanceName: string]: Pusher } = {};
   private globalPusherClient: Pusher | null = null;
   private pusherConfig: ConfigPusher = configService.get<ConfigPusher>('PUSHER');
@@ -64,6 +65,28 @@ export class PusherController extends EventController implements EventController
       }
     });
   }
+  public get pendingDeliveryCount(): number {
+    return this.pendingDeliveries.size;
+  }
+
+  private trackDelivery(promise: Promise<unknown>): void {
+    const delivery = promise.then(
+      () => undefined,
+      (error) => {
+        this.logger.error(error);
+      },
+    );
+    this.pendingDeliveries.add(delivery);
+    void delivery.finally(() => this.pendingDeliveries.delete(delivery));
+  }
+
+  public async disable(): Promise<void> {
+    if (this.pendingDeliveries.size > 0) throw new Error('Existem publicações Pusher em andamento.');
+    this.status = false;
+    this.globalPusherClient = null;
+    this.pusherClients = {};
+  }
+
   override async set(instanceName: string, data: EventDto): Promise<wa.LocalPusher> {
     if (!data.pusher?.enabled) {
       data.pusher.events = [];
@@ -178,9 +201,7 @@ export class PusherController extends EventController implements EventController
           if (pusher) {
             // Pusher.trigger is promise-based; a rejected delivery must never become
             // an unhandledRejection that affects HTTP/WhatsApp event processing.
-            void Promise.resolve(pusher.trigger(instanceName, eventName, pusherData)).catch((error) => {
-              this.logger.error(error);
-            });
+            this.trackDelivery(Promise.resolve(pusher.trigger(instanceName, eventName, pusherData)));
           } else {
             this.logger.error(`Pusher client not found for instance ${instanceName}`);
           }
@@ -205,11 +226,7 @@ export class PusherController extends EventController implements EventController
         }
         try {
           if (this.globalPusherClient) {
-            void Promise.resolve(this.globalPusherClient.trigger(instanceName, eventName, pusherData)).catch(
-              (error) => {
-                this.logger.error(error);
-              },
-            );
+            this.trackDelivery(Promise.resolve(this.globalPusherClient.trigger(instanceName, eventName, pusherData)));
           } else {
             this.logger.error('Global Pusher client not initialized');
           }
