@@ -1,0 +1,11 @@
+# A single Compose-managed service; no host-side Node, systemd or scripts.
+# Docker CLI + Compose v2 are bundled in this container only.
+ARG DOCKER_CLI_IMAGE=docker:28-cli
+FROM ${DOCKER_CLI_IMAGE}
+RUN apk add --no-cache nodejs docker-cli-compose && docker compose version
+WORKDIR /opt/service-control
+COPY operations-agent/service-control-host.cjs ./controller.cjs
+RUN test -s controller.cjs
+ENV NODE_ENV=production
+EXPOSE 8787
+ENTRYPOINT ["node", "/opt/service-control/controller.cjs"]
