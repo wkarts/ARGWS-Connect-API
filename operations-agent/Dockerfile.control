@@ -6,6 +6,6 @@ RUN apk add --no-cache nodejs docker-cli-compose && docker compose version
 WORKDIR /opt/service-control
 COPY operations-agent/service-control-host.cjs ./controller.cjs
 RUN test -s controller.cjs
-ENV NODE_ENV=production
+ENV NODE_ENV=production HOME=/tmp DOCKER_CONFIG=/tmp/.docker XDG_CONFIG_HOME=/tmp
 EXPOSE 8787
 ENTRYPOINT ["node", "/opt/service-control/controller.cjs"]
