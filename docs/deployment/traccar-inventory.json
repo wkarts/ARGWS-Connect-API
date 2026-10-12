@@ -28,7 +28,10 @@
     "ARGWS_CONNECT_TRACCAR_DATA_PATH": "./volumes/traccar",
     "ARGWS_CONNECT_TRACCAR_DB_PATH": "./volumes/traccar-postgres",
     "FINDHUB_HISTORY_RETENTION_DAYS": "30",
-    "FINDHUB_MAP_TILE_URL": "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    "FINDHUB_MAP_TILE_URL": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    "TRACCAR_DATABASE_MODE": "dedicated",
+    "TRACCAR_DATABASE_HOST": "",
+    "TRACCAR_LEGACY_DB_PROFILE": "traccar"
   },
-  "policy": "Optional profile, independent database, no published ports, no API dependency. Swarm uses replicas=0 by default."
+  "policy": "New Compose installations: independent traccar logical database on primary PostgreSQL. Existing deployments without mode: dedicated DB preserved. Swarm: dedicated mode. No published ports."
 }
