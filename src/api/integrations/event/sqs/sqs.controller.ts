@@ -11,6 +11,7 @@ import { EventDto } from '../event.dto';
 export class SqsController extends EventController implements EventControllerInterface {
   private sqs: SQS;
   private readonly logger = new Logger('SqsController');
+  private inflightDeliveries = 0;
 
   constructor(prismaRepository: PrismaRepository, waMonitor: WAMonitoringService) {
     super(prismaRepository, waMonitor, configService.get<Sqs>('SQS')?.ENABLED, 'sqs');
@@ -39,6 +40,17 @@ export class SqsController extends EventController implements EventControllerInt
       const sqsEvents = Object.keys(sqsConfig.EVENTS).filter((e) => sqsConfig.EVENTS[e]);
       await this.saveQueues(sqsConfig.GLOBAL_PREFIX_NAME, sqsEvents, true);
     }
+  }
+
+  public get pendingDeliveryCount(): number {
+    return this.inflightDeliveries;
+  }
+
+  public async disable(): Promise<void> {
+    if (this.inflightDeliveries > 0) throw new Error('Existem publicações SQS em andamento.');
+    this.status = false;
+    if (this.sqs) this.sqs.destroy();
+    this.sqs = null;
   }
 
   private set channel(sqs: SQS) {
@@ -177,7 +189,9 @@ export class SqsController extends EventController implements EventControllerInt
           }),
         };
 
+        this.inflightDeliveries++;
         this.sqs.sendMessage(params, (err) => {
+          this.inflightDeliveries = Math.max(0, this.inflightDeliveries - 1);
           if (err) {
             this.logger.error({
               local: `${origin}.sendData-SQS`,
