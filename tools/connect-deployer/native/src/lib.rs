@@ -1128,10 +1128,10 @@ mod tests {
     }
 
     #[test]
-    fn production_speech_is_on_by_default_and_can_be_disabled() {
+    fn production_speech_follows_selected_modules() {
         let result = build(&Options { flavor: Some("production".to_string()), ..Options::default() }).unwrap();
         let values = parse_env(&result.env);
-        assert_eq!(values.get("COMPOSE_PROFILES"), "operations");
+        assert_eq!(values.get("COMPOSE_PROFILES"), "operations,traccar,transcription");
         assert_eq!(values.get("SPEECH_ENABLED"), "true");
         assert_eq!(values.get("TRANSCRIPTION_ENABLED"), "true");
         assert_eq!(values.get("DICTATION_ENABLED"), "true");
@@ -1141,5 +1141,12 @@ mod tests {
         let enabled_values = parse_env(&enabled.env);
         assert_eq!(enabled_values.get("SPEECH_ENABLED"), "true");
         assert_eq!(enabled_values.get("DICTATION_ENABLED"), "true");
+        let disabled = build(&Options { flavor: Some("production".to_string()), modules: Some("operations".to_string()), ..Options::default() }).unwrap();
+        let disabled_values = parse_env(&disabled.env);
+        assert_eq!(disabled_values.get("COMPOSE_PROFILES"), "operations");
+        assert_eq!(disabled_values.get("TRACCAR_ENABLED"), "false");
+        for key in ["SPEECH_ENABLED", "TRANSCRIPTION_ENABLED", "DICTATION_ENABLED", "MANAGER_FEATURE_TRANSCRIPTION"] {
+            assert_eq!(disabled_values.get(key), "", "disabled service flag should be omitted from concise new .env: {key}");
+        }
     }
 }
