@@ -166,7 +166,6 @@ const ID_OPERATIONS: i32 = 300;
 const ID_NATS: i32 = 301;
 const ID_KAFKA: i32 = 302;
 const ID_EXTENDED: i32 = 303;
-const ID_MYSQL: i32 = 304;
 const ID_TRACCAR: i32 = 305;
 const ID_TRANSCRIPTION: i32 = 306;
 const ID_CONTROL: i32 = 307;
@@ -412,7 +411,6 @@ unsafe fn request(hwnd: H) -> Result<GuiGenerateRequest, String> {
         (ID_NATS, "nats"),
         (ID_KAFKA, "kafka"),
         (ID_EXTENDED, "extended"),
-        (ID_MYSQL, "mysql"),
         (ID_TRACCAR, "traccar"),
         (ID_TRANSCRIPTION, "transcription"),
         (ID_CONTROL, "control"),
