@@ -39,7 +39,7 @@ const FLAVORS = Object.freeze({
   },
 });
 
-const MODULE_ORDER = ['operations', 'nats', 'kafka', 'extended', 'mysql', 'traccar', 'transcription'];
+const MODULE_ORDER = ['operations', 'mysql', 'control', 'nats', 'kafka', 'extended', 'traccar', 'transcription'];
 const MODULES = new Set(MODULE_ORDER);
 
 const SECRET_KEYS = [
@@ -53,6 +53,7 @@ const SECRET_KEYS = [
   'MINIO_ROOT_PASSWORD',
   'AUTHENTICATION_API_KEY',
   'OPERATIONS_INTERNAL_TOKEN',
+  'SERVICE_CONTROL_TOKEN',
   'FINDHUB_CREDENTIALS_KEY',
   'TRACCAR_ADMIN_PASSWORD',
   'TRACCAR_DATABASE_PASSWORD',
@@ -71,7 +72,7 @@ Uso:
 
 Opcoes:
   --flavor <nome>              develop, homologation, production, canonical, dockge ou cloudpanel
-  --modules <lista>            operations,nats,kafka,extended,mysql,traccar,transcription
+  --modules <lista>            operations,mysql,control,nats,kafka,extended,traccar,transcription
   --output <diretorio>         destino do compose.yaml e .env
   --directory <diretorio>      stack existente para validar
   --from-env <arquivo>         importa um .env existente sem reordenar variaveis
@@ -209,8 +210,10 @@ function parseModules(raw) {
     .split(',')
     .map((value) => value.trim().toLowerCase())
     .filter(Boolean);
-  if (requested.length === 1 && requested[0] === 'none') return [];
+  if (requested.length === 1 && requested[0] === 'none') return ['mysql'];
   const modules = new Set(requested);
+  // Databases are core infrastructure, never a Manager-controlled optional service.
+  modules.add('mysql');
   for (const module of modules) {
     if (!MODULES.has(module)) fail(`modulo desconhecido: ${module}. Opcoes: ${MODULE_ORDER.join(', ')}`);
   }
@@ -248,7 +251,7 @@ function build(options) {
   updates.OPERATIONS_ENABLED = modules.includes('operations') ? 'true' : 'false';
   updates.NATS_ENABLED = modules.includes('nats') ? 'true' : 'false';
   updates.KAFKA_ENABLED = modules.includes('kafka') ? 'true' : 'false';
-  updates.MYSQL_SERVICE_ENABLED = modules.includes('mysql') ? 'true' : 'false';
+  updates.MYSQL_SERVICE_ENABLED = 'true';
   updates.TRACCAR_ENABLED = modules.includes('traccar') ? 'true' : 'false';
   updates.TRACCAR_MODE = modules.includes('traccar') ? 'internal' : 'disabled';
   for (const key of ['TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION', 'DICTATION_ENABLED']) {
@@ -277,6 +280,10 @@ function build(options) {
       values.set(key, secret());
       generated.add(key);
     }
+  }
+
+  if (modules.includes('control') && options.output && process.platform === 'linux' && !envValue(values, 'SERVICE_CONTROL_STACK_HOST_PATH')) {
+    updates.SERVICE_CONTROL_STACK_HOST_PATH = path.resolve(options.output);
   }
 
   if (modules.includes('operations')) {
@@ -350,7 +357,8 @@ function validate({ compose, env, modules = [], flavor = 'unknown' }) {
   const values = parseEnv(env);
   const errors = [];
   const required = ['AUTHENTICATION_API_KEY', 'METRICS_PASSWORD', 'POSTGRES_PASSWORD', 'REDIS_PASSWORD', 'RABBITMQ_DEFAULT_PASS', 'S3_SECRET_KEY', 'MINIO_ROOT_PASSWORD', 'FINDHUB_CREDENTIALS_KEY'];
-  if (modules.includes('mysql')) required.push('MYSQL_PASSWORD', 'MYSQL_ROOT_PASSWORD');
+  required.push('MYSQL_PASSWORD', 'MYSQL_ROOT_PASSWORD');
+  if (modules.includes('control')) required.push('SERVICE_CONTROL_TOKEN', 'SERVICE_CONTROL_STACK_HOST_PATH');
   if (modules.includes('operations')) required.push('OPERATIONS_INTERNAL_TOKEN');
   if (modules.includes('traccar')) required.push('TRACCAR_ADMIN_PASSWORD', 'TRACCAR_DATABASE_PASSWORD');
   for (const key of required) {
