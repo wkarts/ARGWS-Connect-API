@@ -383,6 +383,29 @@ fn template(flavor: &str) -> Result<(&'static str, &'static str, &'static str), 
         })
 }
 
+/// Compact only newly generated stacks. An imported .env remains byte-compatible.
+fn compact_manager_bootstrap_env(env_text: String, modules: &[String], options: &Options) -> String {
+    if options.from_env.is_some() {
+        return env_text;
+    }
+    let optional = [
+        "PUSHER_ENABLED", "SQS_ENABLED", "NATS_ENABLED", "KAFKA_ENABLED",
+        "TRACCAR_ENABLED", "TRACCAR_MODE", "TRANSCRIPTION_ENABLED",
+        "SPEECH_ENABLED", "DICTATION_ENABLED", "MANAGER_FEATURE_TRANSCRIPTION",
+        "MYSQL_SERVICE_ENABLED", "SERVICE_CONTROL_URL", "SERVICE_CONTROL_IMAGE",
+        "SERVICE_CONTROL_STACK_HOST_PATH", "SERVICE_CONTROL_TOKEN",
+    ];
+    let explicit: HashSet<&str> = options.sets.iter().filter_map(|value| value.split_once('=').map(|(key, _)| key)).collect();
+    let control = modules.iter().any(|value| value == "control");
+    let filtered = env_text.lines().filter(|line| {
+        let Some((key, value)) = line.split_once('=') else { return true };
+        if !optional.contains(&key) || explicit.contains(key) { return true }
+        if key.starts_with("SERVICE_CONTROL_") { return control }
+        value != "false" && value != "disabled"
+    }).collect::<Vec<_>>().join("\n");
+    if env_text.ends_with('\n') { filtered + "\n" } else { filtered }
+}
+
 fn build(options: &Options) -> Result<BuildResult, String> {
     let flavor = options.flavor.clone().unwrap_or_else(|| "develop".to_string());
     let (channel, compose, template_env) = template(&flavor)?;
@@ -450,12 +473,24 @@ fn build(options: &Options) -> Result<BuildResult, String> {
         if key == "OPERATIONS_INTERNAL_TOKEN" && !modules.iter().any(|item| item == "operations") {
             continue;
         }
+        if key == "SERVICE_CONTROL_TOKEN" && !modules.iter().any(|item| item == "control") {
+            continue;
+        }
         if key == "TRACCAR_ADMIN_PASSWORD" || key == "TRACCAR_DATABASE_PASSWORD" {
             continue;
         }
         if is_placeholder(&values.get(key)) {
             values.set(key, secret()?);
             mark_generated(&mut generated, key);
+        }
+    }
+
+    if options.from_env.is_none() {
+        for key in ["TRACCAR_ADMIN_PASSWORD", "TRACCAR_DATABASE_PASSWORD"] {
+            if is_placeholder(&values.get(key)) {
+                values.set(key, secret()?);
+                mark_generated(&mut generated, key);
+            }
         }
     }
 
@@ -527,7 +562,7 @@ fn build(options: &Options) -> Result<BuildResult, String> {
     values.entries.retain(|(key, _)| !obsolete.contains(&key.as_str()));
     let mut clean_env = env_text.lines().filter(|line| !obsolete.contains(&line.trim().split('=').next().unwrap_or(""))).collect::<Vec<_>>().join("\n");
     if env_text.ends_with('\n') { clean_env.push('\n'); }
-    let final_env = set_env(&clean_env, &values);
+    let final_env = compact_manager_bootstrap_env(set_env(&clean_env, &values), &modules, options);
     // Source CloudPanel templates use docker-compose.yml, while the package
     // produced by both deployers always contains compose.yaml.
     let generated_compose = compose
