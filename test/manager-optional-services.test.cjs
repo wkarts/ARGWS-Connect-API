@@ -133,19 +133,24 @@ test('Kafka linked to an instance cannot be stopped immediately', async () => {
   assert.ok(!f.calls.includes('stop:kafka'));
 });
 
-test('Kafka can be scheduled without dropping configured events, then stopped only on the next boot', async () => {
+test('Kafka pending disable defers reboot when linked, then stops only on a future safe boot', async () => {
   const f = fixture({ usage: { kafka: 2 } });
   const first = f.makeService();
   const scheduled = await first.save({ service: 'kafka', enabled: false, version: 1, deferUntilRestart: true });
   assert.equal(scheduled.pendingDisable, true);
   assert.equal(scheduled.enabled, true);
   assert.equal(f.hosts.get('kafka'), true);
-  assert.equal(f.rows.get('kafka').pendingDisable, true);
   const second = f.makeService();
   await second.restore();
-  assert.equal(f.events.kafka.status, false);
-  assert.equal(f.hosts.get('kafka'), true);
+  assert.equal(f.events.kafka.status, true, 'configured consumers must not be disconnected at boot');
   await second.reconcile();
+  assert.equal(f.hosts.get('kafka'), true);
+  assert.equal(f.rows.get('kafka').pendingDisable, true);
+  f.used.set('kafka', 0);
+  const third = f.makeService();
+  await third.restore();
+  assert.equal(f.events.kafka.status, false);
+  await third.reconcile();
   assert.equal(f.hosts.get('kafka'), false);
   assert.equal(f.rows.get('kafka').pendingDisable, false);
   assert.equal(f.rows.get('kafka').enabled, false);
