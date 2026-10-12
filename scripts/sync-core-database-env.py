@@ -43,14 +43,31 @@ def generate(root: Path = ROOT) -> dict[str, str]:
     updates = {}
     for path in FILES:
         old = (root / path).read_text(encoding='utf-8')
-        expected_profiles = '' if path == 'deploy/canonical/env.example' else 'operations'
+        expected_profiles = ('traccar,transcription' if path == 'deploy/canonical/env.example'
+                             else 'operations,traccar,transcription')
         new = replace_one(old, 'COMPOSE_PROFILES', expected_profiles)
-        new = replace_one(new, 'MYSQL_SERVICE_ENABLED', 'false')
-        if path == 'deploy/canonical/env.example':
-            new = replace_one(new, 'SERVICE_CONTROL_URL', 'http://service-control:8787')
-            new = replace_one(new, 'SERVICE_CONTROL_TOKEN', '')
-            new = replace_one(new, 'SERVICE_CONTROL_STACK_HOST_PATH', '')
-            new = replace_one(new, 'SERVICE_CONTROL_IMAGE', 'ghcr.io/wkarts/argws-connect-service-control:main')
+        # Only the example files are normalized. Upgrades never rewrite the
+        # actual deployed .env or mutate provider-specific database volumes.
+        for key, value in {
+            'MYSQL_SERVICE_ENABLED': 'false',
+            'TRACCAR_ENABLED': 'true',
+            'TRACCAR_MODE': 'internal',
+            'TRACCAR_REPLICAS': '1',
+            'TRANSCRIPTION_ENABLED': 'true',
+            'SPEECH_ENABLED': 'true',
+            'DICTATION_ENABLED': 'true',
+            'MANAGER_FEATURE_TRANSCRIPTION': 'true',
+            'NATS_ENABLED': 'false',
+            'KAFKA_ENABLED': 'false',
+            'KAFKA_AUTO_CREATE_TOPICS': 'false',
+            'PUSHER_ENABLED': 'false',
+            'SQS_ENABLED': 'false',
+        }.items():
+            new = replace_one(new, key, value)
+        retired = ('SERVICE_CONTROL_URL', 'SERVICE_CONTROL_TOKEN',
+                   'SERVICE_CONTROL_STACK_HOST_PATH', 'SERVICE_CONTROL_IMAGE')
+        new = ''.join(line for line in new.splitlines(keepends=True)
+                      if not any(line.startswith(key + '=') for key in retired))
         updates[path] = new
     return updates
 
