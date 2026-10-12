@@ -41,9 +41,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 scripts/sync-traccar-deployments.py
           python3 scripts/sync-operations-deployments.py
           python3 scripts/sync-fersoft-deployments.py
           python3 scripts/sync-core-database-env.py
+          python3 scripts/sync-traccar-deployments.py --check
           python3 scripts/sync-operations-deployments.py --check
           python3 scripts/sync-fersoft-deployments.py --check
           python3 scripts/sync-core-database-env.py --check
@@ -77,7 +79,8 @@ jobs:
           python3 test/service-control-deployment.test.py
           git diff --check
           python3 - <<'PY'
-          import subprocess
+          import subprocess, runpy
+          from pathlib import Path
           expected = {
               '.env.example', 'env.example', 'docker-compose.yaml', 'docker-compose.dev.yaml',
               'deploy/develop/compose.yaml', 'deploy/production/compose.yaml',
@@ -86,29 +89,28 @@ jobs:
               'deploy/fersoft/develop/compose.yaml', 'deploy/fersoft/production/compose.yaml',
               'deploy/fersoft/README.md',
           }
-          expected.update(__import__('runpy').run_path('scripts/sync-core-database-env.py')['FILES'])
+          expected.update(runpy.run_path('scripts/sync-core-database-env.py')['FILES'])
+          # Do not conceal drift: all generated files must belong to the three
+          # canonical generators, including the Swarm and Traccar inventory.
+          expected.update(runpy.run_path('scripts/sync-traccar-deployments.py')['generate'](Path('.')).keys())
+          expected.update(runpy.run_path('scripts/sync-operations-deployments.py')['generate'](Path('.')).keys())
+          expected.update(str(path) for path in runpy.run_path('scripts/sync-fersoft-deployments.py')['generate']().keys())
           expected.add('test/fixtures/speech-protected-deployments.json')
           actual = set(subprocess.check_output(['git','diff','--name-only'], text=True).splitlines())
-          if not actual or actual - expected:
-              raise SystemExit('Unexpected or empty deployment diff: ' + str(sorted(actual - expected)))
+          if actual - expected:
+              raise SystemExit('Unexpected generated deployment diff: ' + str(sorted(actual - expected)))
           print('Rendered deployment files:', sorted(actual))
           PY
       - name: Commit generated contracts to PR branch only
         shell: bash
         run: |
           set -euo pipefail
-          git add -- .env.example env.example docker-compose.yaml docker-compose.dev.yaml \
-            deploy/develop/compose.yaml deploy/production/compose.yaml \
-            deploy/homologation/compose.yaml deploy/canonical/compose.yaml \
-            deploy/cloudpanel/docker-compose.yml deploy/dockge/compose.yaml \
-            deploy/develop/env.example deploy/production/env.example \
-            deploy/homologation/env.example deploy/canonical/env.example \
-            deploy/cloudpanel/env.example deploy/cloudpanel/.env.example \
-            deploy/dockge/env.example deploy/dockge/.env.example \
-            deploy/fersoft/develop/compose.yaml deploy/fersoft/production/compose.yaml \
-            deploy/fersoft/develop/env.example deploy/fersoft/production/env.example \
-            deploy/fersoft/README.md test/fixtures/speech-protected-deployments.json
+          git add -u -- .
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'feat(deploy): materialize Compose-only controller in every stack'
-          git push origin HEAD:refs/heads/feat/optional-services-manager-deferred-disable-20261012
+          if git diff --cached --quiet; then
+            echo 'Generated deployment templates are already synchronized.'
+          else
+            git commit -m 'fix(deploy): synchronize Traccar, Compose and protected fixtures'
+            git push origin HEAD:refs/heads/feat/optional-services-manager-deferred-disable-20261012
+          fi
