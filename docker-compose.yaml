@@ -113,6 +113,8 @@ services:
     env_file:
       - .env
     environment:
+      SERVICE_CONTROL_TOKEN: ${SERVICE_CONTROL_TOKEN:-}
+      SERVICE_CONTROL_URL: ${SERVICE_CONTROL_URL:-http://service-control:8787}
       SPEECH_ENGINE: ${SPEECH_ENGINE:-whisper.cpp}
       SPEECH_S3_BUCKET_NAME: ${SPEECH_S3_BUCKET_NAME:-}
       SPEECH_ENABLED: ${SPEECH_ENABLED:-${TRANSCRIPTION_ENABLED:-false}}
@@ -176,7 +178,6 @@ services:
     volumes:
       - ${ARGWS_CONNECT_INSTANCES_DATA_PATH:-./volumes/instances}:/argws-connect/instances
       - ${SPEECH_MODELS_HOST_PATH:-./models}:/models
-      - ${ARGWS_CONNECT_SERVICE_CONTROL_DATA_PATH:-./volumes/service-control}:/run/connect-service-control:ro
     networks:
       - argws-connect-net
     healthcheck:
@@ -186,6 +187,45 @@ services:
       retries: 10
       start_period: 60s
     logging: *default-logging
+
+  service-control:
+    profiles: ["control"]
+    image: ${SERVICE_CONTROL_IMAGE:-ghcr.io/wkarts/argws-connect-service-control:main}
+    pull_policy: always
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 160m
+    cpus: "0.30"
+    pids_limit: 64
+    environment:
+      SERVICE_CONTROL_PROJECT: ${COMPOSE_PROJECT_NAME:-argws-connect-api}
+      SERVICE_CONTROL_STACK_HOST_PATH: ${SERVICE_CONTROL_STACK_HOST_PATH:-}
+      SERVICE_CONTROL_COMPOSE_DIR: ${SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}
+      SERVICE_CONTROL_COMPOSE_FILE: docker-compose.yaml
+      SERVICE_CONTROL_PORT: "8787"
+      SERVICE_CONTROL_TOKEN: ${SERVICE_CONTROL_TOKEN:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${SERVICE_CONTROL_STACK_HOST_PATH:-.}:${SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}:ro
+    expose: ["8787"]
+    networks:
+      argws-connect-net:
+        aliases: [service-control]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: "${DOCKER_LOG_MAX_FILE:-5}"
 
   operations:
     profiles: ["operations"]
