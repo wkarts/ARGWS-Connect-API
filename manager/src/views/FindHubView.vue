@@ -103,7 +103,7 @@ const navigation = computed(() => [
   { key:'historico', label:'Histórico', icon:'list', description:'Consultar as posições armazenadas por período.' },
   ...(featureEnabled('traccar', false) ? [{ key:'integracoes', label:'Traccar', icon:'workflow', description:'Conexão com o serviço interno ou externo.' }] : []),
   ...(protocolInventory.value ? [{ key:'protocol-lab', label:'Protocol Lab', icon:'workflow', description:'Capturas, requests, schemas e pacotes forenses do Find Hub.' }] : []),
-  ...eventTransports.filter(transport => !['kafka','nats'].includes(transport) || featureEnabled(transport, false)).map(transport => ({ key:'eventos', transport, label:({webhook:'Webhooks',websocket:'WebSocket',rabbitmq:'RabbitMQ',nats:'NATS',sqs:'SQS',kafka:'Kafka',pusher:'Pusher'})[transport], icon:'workflow', description:'Entrega de eventos de localização.' })),
+  ...eventTransports.filter(transport => !['kafka','nats','pusher','sqs'].includes(transport) || featureEnabled(transport, false)).map(transport => ({ key:'eventos', transport, label:({webhook:'Webhooks',websocket:'WebSocket',rabbitmq:'RabbitMQ',nats:'NATS',sqs:'SQS',kafka:'Kafka',pusher:'Pusher'})[transport], icon:'workflow', description:'Entrega de eventos de localização.' })),
 ])
 const activeNavigation = computed(() => navigation.value.find(item => item.key === section.value && (!('transport' in item) || item.transport === eventTransport.value)))
 const editableSection = computed(() => ['configuracao','integracoes','eventos'].includes(section.value))
