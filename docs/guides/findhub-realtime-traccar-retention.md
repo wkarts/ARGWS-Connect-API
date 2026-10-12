@@ -57,26 +57,35 @@ A camada `TraccarClient` utiliza REST oficial para sessão e provisionamento, pr
 
 A tela da integração mostra: desabilitado, interno e externo. No interno não pede URL. No externo permite URL REST, URL do receptor e token; o GET retorna apenas `hasToken`. A troca de servidor invalida vínculos locais atomicamente, sem excluir dispositivos ou históricos do servidor antigo. É necessário provisionar os vínculos no novo destino. O modo legado manual continua disponível para origens autorizadas.
 
-### Deploy interno
+### Deploy interno — Manager como padrão
 
-Em um dos diretórios de deploy existentes, edite seu `.env`:
+Para novas instalações Compose, o Traccar utiliza o banco lógico `traccar`
+dentro do PostgreSQL principal, com usuário e privilégios separados.
+O job `traccar-db-prepare` cria somente o banco e usuário que faltarem;
+o PostgreSQL principal e seus dados da Connect|API não são recriados.
 
-```dotenv
-TRACCAR_ENABLED=true
-TRACCAR_MODE=internal
-```
+A instalação inicial deve incluir o perfil `control`, o serviço interno
+de gerenciamento Docker e credenciais exclusivas previamente provisionadas
+para o Traccar. Depois disso, habilite Traccar em **Manager → Serviços e
+Recursos**, sem editar o `.env` a cada ativação.
 
-Defina também no próprio `.env` as duas senhas fortes já preservadas pela
-instalação e inclua `traccar` em `COMPOSE_PROFILES`. Em seguida suba diretamente:
+O perfil `traccar` e o job de preparação são acionados pelo controlador,
+com verificação de disponibilidade antes de liberar o Traccar. O Manager
+impede a parada imediata enquanto houver vínculos, mensagens ou tarefas em
+uso e oferece agendamento de desativação para uma futura inicialização segura.
 
-```bash
-docker compose --env-file .env -f compose.yaml up -d
-```
+Instalações antigas sem `TRACCAR_DATABASE_MODE` continuam usando seu
+PostgreSQL dedicado e o volume `traccar-postgres`. Não há migração
+automática de dados, substituição de senha, nem exclusão desse volume.
 
-Use `-f docker-compose.yml` nos perfis que usam esse nome. Não existe helper
-distribuído ao lado do Compose: senhas, profiles e demais configurações pertencem
-somente ao `.env`. Mudanças na UI não iniciam containers Docker: o profile precisa
-estar selecionado pelo administrador.
+**Configuração manual de compatibilidade (sem preferência no Manager):**
+para instalações que deliberadamente não usam o controlador Docker,
+ainda é possível administrar o perfil pelo `.env`. Use
+`TRACCAR_ENABLED=true`, `TRACCAR_MODE=internal` e adicione
+`traccar` a `COMPOSE_PROFILES`. Não sobrescreva um `.env` de produção
+nem altere `TRACCAR_DATABASE_MODE` em uma instalação com dados legados
+sem executar uma migração controlada. O Compose permanece o único
+manifest necessário; não existe script de instalação obrigatório no host.
 
 O serviço recebe por rede interna:
 
