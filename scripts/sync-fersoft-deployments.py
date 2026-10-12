@@ -15,7 +15,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 CHANNELS = ('develop', 'production')
 FULL_STACK_DEFAULTS = {
-    'COMPOSE_PROFILES': 'operations,traccar,transcription',
+    'COMPOSE_PROFILES': 'operations',
     'OPERATIONS_ENABLED': 'true',
     'NATS_ENABLED': 'false',
     'KAFKA_ENABLED': 'false',
@@ -23,17 +23,17 @@ FULL_STACK_DEFAULTS = {
     'SQS_ENABLED': 'false',
     'PUSHER_ENABLED': 'false',
     'MYSQL_SERVICE_ENABLED': 'false',
-    'TRACCAR_ENABLED': 'true',
-    'TRACCAR_MODE': 'internal',
-    'TRACCAR_REPLICAS': '1',
+    'TRACCAR_ENABLED': 'false',
+    'TRACCAR_MODE': 'disabled',
+    'TRACCAR_REPLICAS': '0',
     'FINDHUB_MIN_TRACKING_INTERVAL_SECONDS': '30',
     'FINDHUB_STORE_POSITION_HISTORY': 'true',
     'SERVER_DISABLE_DOCS': 'false',
     'SERVER_DISABLE_MANAGER': 'false',
-    'TRANSCRIPTION_ENABLED': 'true',
-    'SPEECH_ENABLED': 'true',
-    'DICTATION_ENABLED': 'true',
-    'MANAGER_FEATURE_TRANSCRIPTION': 'true',
+    'TRANSCRIPTION_ENABLED': 'false',
+    'SPEECH_ENABLED': 'false',
+    'DICTATION_ENABLED': 'false',
+    'MANAGER_FEATURE_TRANSCRIPTION': 'false',
     'SPEECH_GLOBAL_CONCURRENCY': '1',
     'TRANSCRIPTION_PROVIDER': 'local',
 }
@@ -132,8 +132,9 @@ instalado, os segredos, os identificadores e todos os volumes.
 
 A transcrição e o ditado agora usam somente `transcription-service-fersoft-connect-<canal>`.
 Os workers anteriores não integram mais os manifests, imagens ou dependências novas.
-Traccar e transcrição são incluídos e ativados nas instalações novas por padrão.
-O Deployer pode desativá-los explicitamente antes de gerar o pacote.
+Traccar e transcrição estão disponíveis como módulos opcionais. O Deployer
+pode sugerir ambos selecionados, mas cada operador pode desmarcá-los antes
+de gerar somente compose.yaml e .env.
 O gerenciamento de recursos é feito offline pelo Deployer ao criar ou editar
 os arquivos `compose.yaml` e `.env`, sem SSH ou controlador Docker.
 A configuração de infraestrutura permanece versionada; a ativação de serviços
@@ -141,7 +142,7 @@ não exige nem executa comandos diretamente do Manager.
 
 Nenhum envio/recebimento, áudio, vídeo, PTT, chamada ou provider depende do ASR.
 
-Instalações novas iniciam PostgreSQL, `operations`, Traccar e transcrição; MySQL permanece alternativo no perfil `mysql`. Kafka/ZooKeeper, NATS, Pusher e SQS ficam desativados, mas disponíveis no Deployer.
+Os Compose de exemplo iniciam PostgreSQL e `operations`, sem Traccar ou transcrição obrigatórios; MySQL permanece alternativo no perfil `mysql`. Kafka/ZooKeeper, NATS, Pusher e SQS ficam desativados, mas disponíveis no Deployer.
 Para desativar fala, retire `transcription` e configure
 `SPEECH_ENABLED`, `TRANSCRIPTION_ENABLED`, `DICTATION_ENABLED` e
 `MANAGER_FEATURE_TRANSCRIPTION` explicitamente, e provisione o modelo nativo com checksum.
