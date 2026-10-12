@@ -332,8 +332,16 @@ function build(options) {
   updates.TRACCAR_MODE = modules.includes('traccar') ? 'internal' : 'disabled';
   for (const key of ['TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION', 'DICTATION_ENABLED']) {
     updates[key] = modules.includes('transcription')
-      ? (options.fromEnv && values.has(key) ? values.get(key) : 'true')
-      : 'false';
+      ? (base.imported && options.modules === undefined && values.has(key) ? values.get(key) : 'true')
+      : (base.imported && options.modules === undefined && values.has(key) ? values.get(key) : 'false');
+  }
+  // Importing an external Traccar integration must not rewrite its remote
+  // configuration into internal Docker mode unless requested explicitly.
+  if (base.imported && options.modules === undefined) {
+    for (const key of ['TRACCAR_ENABLED','TRACCAR_MODE','PUSHER_ENABLED','SQS_ENABLED',
+      'KAFKA_ENABLED','NATS_ENABLED','MYSQL_SERVICE_ENABLED']) {
+      if (values.has(key)) updates[key] = values.get(key);
+    }
   }
   // Keep old, unused speech tunables in imported configurations for rollback.
   if (!base.imported) for (const key of ["SPEECH_WORKER_MODE", "SPEECH_WORKER_CONCURRENCY", "TRANSCRIPTION_WORKER_CONCURRENCY", "SPEECH_TRANSCRIPTION_REPLICAS", "SPEECH_DICTATION_REPLICAS", "DICTATION_WORKER_CONCURRENCY", "ARGWS_CONNECT_TRANSCRIPTION_WORKER_IMAGE", "SPEECH_WORKER_MEMORY", "SPEECH_WORKER_CPUS", "TRANSCRIPTION_WORKER_MEMORY", "TRANSCRIPTION_WORKER_CPUS", "TRANSCRIPTION_WORKER_TMPFS_SIZE", "SPEECH_SYNC_MODEL_CACHE", "TRANSCRIPTION_MODEL_STORAGE_PREFIX", "TRANSCRIPTION_MODEL_CACHE_DIR"]) values.delete(key);
