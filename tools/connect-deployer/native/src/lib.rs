@@ -845,13 +845,13 @@ pub struct GuiGenerateRequest {
     pub modules: Vec<String>,
     pub output: PathBuf,
     pub from_env: Option<PathBuf>,
+    pub import_dir: Option<PathBuf>,
     pub traccar_auth: String,
     pub traccar_token: String,
     pub traccar_admin_email: String,
     pub server_url: String,
     pub docs_url: String,
     pub project_name: String,
-    pub service_control_stack_host_path: String,
     pub force: bool,
 }
 
@@ -870,7 +870,7 @@ pub struct GuiSummary {
 /// invoking a shell or requiring Node.js on the operator's machine.
 pub fn gui_generate(request: GuiGenerateRequest) -> Result<GuiSummary, String> {
     let modules = if request.modules.is_empty() {
-        "operations".to_string()
+        "none".to_string()
     } else {
         request.modules.join(",")
     };
@@ -881,6 +881,8 @@ pub fn gui_generate(request: GuiGenerateRequest) -> Result<GuiSummary, String> {
         output: Some(request.output.to_string_lossy().into_owned()),
         directory: None,
         from_env: request.from_env.map(|path| path.to_string_lossy().into_owned()),
+        from_compose: None,
+        import_dir: request.import_dir.map(|path| path.to_string_lossy().into_owned()),
         traccar_auth: Some(if request.traccar_auth.is_empty() {
             "credentials".to_string()
         } else {
@@ -892,11 +894,7 @@ pub fn gui_generate(request: GuiGenerateRequest) -> Result<GuiSummary, String> {
         server_url: (!request.server_url.is_empty()).then_some(request.server_url),
         docs_url: (!request.docs_url.is_empty()).then_some(request.docs_url),
         project_name: (!request.project_name.is_empty()).then_some(request.project_name),
-        sets: if request.service_control_stack_host_path.is_empty() {
-            Vec::new()
-        } else {
-            vec![format!("SERVICE_CONTROL_STACK_HOST_PATH={}", request.service_control_stack_host_path)]
-        },
+        sets: Vec::new(),
         force: request.force,
         json: false,
     };
