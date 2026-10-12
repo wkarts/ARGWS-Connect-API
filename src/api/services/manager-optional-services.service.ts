@@ -171,12 +171,13 @@ export class ManagerOptionalServicesService {
       });
     }
     const local = await (this.prisma as any)[id].count({ where: { enabled: true } });
-    const globallyEnabled = {
+    const globalFlags: Record<string, boolean> = {
       kafka: process.env.KAFKA_GLOBAL_ENABLED === 'true',
       nats: process.env.NATS_GLOBAL_ENABLED === 'true',
       pusher: process.env.PUSHER_GLOBAL_ENABLED === 'true',
       sqs: process.env.SQS_GLOBAL_ENABLED === 'true',
-    }[id] ?? false;
+    };
+    const globallyEnabled = globalFlags[id] ?? false;
     const inFlight =
       id === 'pusher'
         ? this.events.pusher.pendingDeliveryCount
@@ -261,11 +262,7 @@ export class ManagerOptionalServicesService {
     return Object.fromEntries(
       MANAGED_SERVICE_IDS.map((id) => [
         id,
-        this.pendingAtBoot.has(id)
-          ? false
-          : saved.has(id)
-            ? saved.get(id)!
-            : envEnabled(id),
+        this.pendingAtBoot.has(id) ? false : (saved.get(id) ?? envEnabled(id)),
       ]),
     );
   }
@@ -313,8 +310,8 @@ export class ManagerOptionalServicesService {
         if (usageCount > 0) {
           warnings.push('Há integrações, vínculos ou trabalhos utilizando este recurso.');
         }
-        const manageable = Boolean(actual) && usageVerified &&
-          !(id === 'traccar' && process.env.TRACCAR_MODE === 'external');
+        const manageable =
+          Boolean(actual) && usageVerified && !(id === 'traccar' && process.env.TRACCAR_MODE === 'external');
 
         return {
           id,
