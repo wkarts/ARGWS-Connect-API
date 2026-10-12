@@ -100,7 +100,7 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
             'zookeeper': ['kafka', 'extended'],
             'kafka': ['kafka', 'extended'],
             'traccar': ['traccar'],
-            'traccar-postgres': ['traccar'],
+            'traccar-db-prepare': ['traccar'],
             'traccar-bootstrap': ['traccar'],
             'transcription-service': ['transcription'],
         }
