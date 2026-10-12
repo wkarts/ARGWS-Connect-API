@@ -162,11 +162,11 @@ def without_deprecated_controller(text):
     No unrelated service, data volume, or dependency is modified.
     """
     text = re.sub(
-        r'(?ms)^  service-control(?:-[a-z0-9_-]+)?:\\n.*?'
-        r'(?=^  [a-zA-Z][a-zA-Z0-9_.-]*:\\n|^[a-zA-Z][^\\n]*:\\n|\\Z)',
+        r'(?ms)^  service-control(?:-[a-z0-9_-]+)?:\n.*?'
+        r'(?=^  [a-zA-Z][a-zA-Z0-9_.-]*:\n|^[a-zA-Z][^\n]*:\n|\Z)',
         '', text,
     )
-    text = re.sub(r'^      (?:- )?SERVICE_CONTROL_(?:URL|TOKEN)(?:[:=]).*\\n',
+    text = re.sub(r'^      (?:- )?SERVICE_CONTROL_(?:URL|TOKEN)(?:[:=]).*\n',
                   '', text, flags=re.M)
     return text
 
