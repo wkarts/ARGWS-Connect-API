@@ -384,11 +384,12 @@ if [ "__DB_DOLLAR__mode" = shared ]; then
     exit 31
   fi
   psql --no-password -X -q -v ON_ERROR_STOP=1 -v role_password="__DB_DOLLAR__TRACCAR_DATABASE_PASSWORD" -h "__DB_DOLLAR__PRIMARY_POSTGRES_HOST" -U "__DB_DOLLAR__POSTGRES_USERNAME" -d postgres <<'SQL'
-SELECT format('CREATE ROLE traccar LOGIN PASSWORD %L', :'role_password')
+SELECT format('CREATE ROLE traccar LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', :'role_password')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'traccar') \gexec
 SELECT 'CREATE DATABASE traccar OWNER traccar'
 WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'traccar') \gexec
-ALTER ROLE traccar NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+-- An existing Traccar role belongs to its owner: do not change its
+-- password or privileges automatically. Verify connectivity below.
 SQL
   unset PGPASSWORD
   PGPASSWORD="__DB_DOLLAR__TRACCAR_DATABASE_PASSWORD" psql --no-password -X -qAt -h "__DB_DOLLAR__PRIMARY_POSTGRES_HOST" -U traccar -d traccar -c 'SELECT 1' | grep -qx 1
