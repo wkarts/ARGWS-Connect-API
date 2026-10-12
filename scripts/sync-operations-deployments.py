@@ -265,22 +265,22 @@ def generate(root):
             envs.append(directory + '/.env.example')
     for path in envs:
         template = env_text((root / path).read_text())
-        # Default installs include the isolated ASR service; messaging/audio do
-        # not depend on it, and the Deployer may deselect it per installation.
-        speech_enabled = True
+        # Compose examples are lightweight. The Deployer UI may recommend
+        # Traccar and ASR, but never forces them onto installed stacks.
+        speech_enabled = False
         for flag in ('TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED', 'DICTATION_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION'):
             template = set_env_value(template, flag, str(speech_enabled).lower())
         template = set_env_value(template, 'TRANSCRIPTION_PROVIDER', 'local')
-        template = set_env_value(template, 'TRACCAR_ENABLED', 'true')
-        template = set_env_value(template, 'TRACCAR_MODE', 'internal')
-        template = set_env_value(template, 'TRACCAR_REPLICAS', '1')
+        template = set_env_value(template, 'TRACCAR_ENABLED', 'false')
+        template = set_env_value(template, 'TRACCAR_MODE', 'disabled')
+        template = set_env_value(template, 'TRACCAR_REPLICAS', '0')
         template = set_env_value(template, 'NATS_ENABLED', 'false')
         template = set_env_value(template, 'KAFKA_ENABLED', 'false')
         template = set_env_value(template, 'KAFKA_AUTO_CREATE_TOPICS', 'false')
         template = set_env_value(template, 'MYSQL_SERVICE_ENABLED', 'false')
         template = set_env_value(template, 'SQS_ENABLED', 'false')
         template = set_env_value(template, 'PUSHER_ENABLED', 'false')
-        template = set_env_value(template, 'COMPOSE_PROFILES', 'operations,traccar,transcription')
+        template = set_env_value(template, 'COMPOSE_PROFILES', 'operations')
         # Runtime flags stay explicit in versioned full templates for operators,
         # while the Deployer may compact new packages; legacy envs are not touched.
 
