@@ -104,9 +104,9 @@ services:
         max-file: ${DOCKER_LOG_MAX_FILE:-5}
   api-fersoft-connect-production:
     image: ${ARGWS_CONNECT_API_IMAGE:-ghcr.io/wkarts/argws-connect-api:latest}
-    pull_policy: always
     cpu_shares: 1024
     stop_grace_period: 120s
+    pull_policy: always
     container_name: api-fersoft-connect-production
     restart: unless-stopped
     env_file:
@@ -501,9 +501,9 @@ services:
     - kafka
     - extended
     image: ${ARGWS_CONNECT_ZOOKEEPER_IMAGE:-ghcr.io/wkarts/argws-connect-zookeeper:7.5.0}
-    pull_policy: always
     cpu_shares: 256
     stop_grace_period: 90s
+    pull_policy: always
     container_name: zookeeper-fersoft-connect-production
     restart: unless-stopped
     environment:
@@ -514,10 +514,6 @@ services:
     volumes:
     - ${ARGWS_CONNECT_ZOOKEEPER_DATA_PATH:-./volumes/zookeeper/data}:/var/lib/zookeeper/data
     - ${ARGWS_CONNECT_ZOOKEEPER_LOG_PATH:-./volumes/zookeeper/log}:/var/lib/zookeeper/log
-    networks:
-      fersoft-connect-production-net:
-        aliases:
-        - zookeeper-fersoft-connect-production
     healthcheck:
       test:
       - CMD
@@ -528,6 +524,10 @@ services:
       timeout: 5s
       retries: 12
       start_period: 90s
+    networks:
+      fersoft-connect-production-net:
+        aliases:
+        - zookeeper-fersoft-connect-production
     logging:
       driver: json-file
       options:
@@ -538,9 +538,9 @@ services:
     - kafka
     - extended
     image: ${ARGWS_CONNECT_KAFKA_IMAGE:-ghcr.io/wkarts/argws-connect-kafka:7.5.0}
-    pull_policy: always
     cpu_shares: 256
     stop_grace_period: 90s
+    pull_policy: always
     container_name: kafka-fersoft-connect-production
     restart: unless-stopped
     depends_on:
@@ -561,10 +561,6 @@ services:
     - '9092'
     volumes:
     - ${ARGWS_CONNECT_KAFKA_DATA_PATH:-./volumes/kafka}:/var/lib/kafka/data
-    networks:
-      fersoft-connect-production-net:
-        aliases:
-        - kafka-fersoft-connect-production
     healthcheck:
       test:
       - CMD
@@ -575,6 +571,10 @@ services:
       timeout: 5s
       retries: 12
       start_period: 90s
+    networks:
+      fersoft-connect-production-net:
+        aliases:
+        - kafka-fersoft-connect-production
     logging:
       driver: json-file
       options:
