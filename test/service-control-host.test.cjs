@@ -27,20 +27,15 @@ test('controller exposes only fixed service families within one Compose project'
   assert.throws(() => groupServices('argws-connect-develop', '../../etc'));
 });
 
-test('Traccar uses primary PostgreSQL in shared mode and retains old database for legacy', () => {
-  const shared = groupServices('argws-connect-production', 'traccar', null, 'shared');
-  const legacy = groupServices('argws-connect-production', 'traccar', null, 'dedicated');
-  assert.deepEqual(shared.names, [
-    'traccar-db-prepare-argws-connect-production',
+test('Traccar uses its own PostgreSQL and starts the database before tracking', () => {
+  const group = groupServices('argws-connect-production', 'traccar');
+  assert.deepEqual(group.names, [
+    'traccar-postgres-argws-connect-production',
     'traccar-argws-connect-production',
     'traccar-bootstrap-argws-connect-production',
   ]);
-  assert.deepEqual(legacy.names, [
-    'traccar-postgres-argws-connect-production',
-    ...shared.names,
-  ]);
-  assert.ok(!shared.names.some(name => name.startsWith('traccar-postgres')));
-  assert.ok(!shared.names.some(name => name.startsWith('postgres-argws-connect')));
+  assert.ok(!group.names.some(name => name === 'postgres-argws-connect-production'));
+  assert.ok(!group.names.some(name => name.startsWith('traccar-db-prepare')));
 });
 
 test('Docker Compose arguments are array-only and tied to exact project', () => {
