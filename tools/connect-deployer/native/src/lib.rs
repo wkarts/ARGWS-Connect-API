@@ -330,7 +330,7 @@ fn parse_modules(raw: Option<&str>) -> Result<Vec<String>, String> {
         .filter(|value| !value.is_empty())
         .collect();
     if requested.len() == 1 && requested[0] == "none" {
-        return Ok(vec!["mysql".to_string()]);
+        return Ok(Vec::new());
     }
     let mut selected = HashSet::new();
     for module in requested {
@@ -342,8 +342,6 @@ fn parse_modules(raw: Option<&str>) -> Result<Vec<String>, String> {
         }
         selected.insert(module);
     }
-    // Core databases are mandatory, never a Manager-controlled optional module.
-    selected.insert("mysql".to_string());
     if selected.contains("extended") {
         selected.insert("nats".to_string());
         selected.insert("kafka".to_string());
@@ -402,7 +400,7 @@ fn build(options: &Options) -> Result<BuildResult, String> {
     values.set("OPERATIONS_ENABLED", if modules.iter().any(|item| item == "operations") { "true" } else { "false" });
     values.set("NATS_ENABLED", if modules.iter().any(|item| item == "nats") { "true" } else { "false" });
     values.set("KAFKA_ENABLED", if modules.iter().any(|item| item == "kafka") { "true" } else { "false" });
-    values.set("MYSQL_SERVICE_ENABLED", "true");
+    values.set("MYSQL_SERVICE_ENABLED", if modules.iter().any(|item| item == "mysql") { "true" } else { "false" });
     values.set("TRACCAR_ENABLED", if modules.iter().any(|item| item == "traccar") { "true" } else { "false" });
     values.set("TRACCAR_MODE", if modules.iter().any(|item| item == "traccar") { "internal" } else { "disabled" });
     let transcription = modules.iter().any(|item| item == "transcription");
@@ -575,7 +573,9 @@ fn validate(compose: &str, env_text: &str, modules: &[String], flavor: &str) -> 
         "MINIO_ROOT_PASSWORD",
         "FINDHUB_CREDENTIALS_KEY",
     ];
-    required.extend(["MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD"]);
+    if modules.iter().any(|item| item == "mysql") {
+        required.extend(["MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD"]);
+    }
     if modules.iter().any(|item| item == "control") {
         required.extend(["SERVICE_CONTROL_TOKEN", "SERVICE_CONTROL_STACK_HOST_PATH"]);
     }
@@ -873,7 +873,7 @@ mod tests {
 
     #[test]
     fn extended_enables_nats_and_kafka() {
-        assert_eq!(parse_modules(Some("extended")).unwrap(), ["mysql", "nats", "kafka", "extended"]);
+        assert_eq!(parse_modules(Some("extended")).unwrap(), ["nats", "kafka", "extended"]);
         assert_eq!(compose_profiles(&["nats".to_string(), "kafka".to_string(), "extended".to_string()]), "nats,kafka,extended");
     }
 
@@ -896,7 +896,7 @@ mod tests {
     fn develop_template_builds_with_traccar() {
         let result = build(&Options { flavor: Some("develop".to_string()), modules: Some("operations,traccar".to_string()), ..Options::default() }).unwrap();
         let values = parse_env(&result.env);
-        assert_eq!(values.get("COMPOSE_PROFILES"), "operations,mysql,traccar");
+        assert_eq!(values.get("COMPOSE_PROFILES"), "operations,traccar");
         assert_eq!(values.get("TRACCAR_MODE"), "internal");
         assert!(values.get("TRACCAR_TOKEN").is_empty());
         assert!(!values.get("TRACCAR_ADMIN_PASSWORD").is_empty());
@@ -913,7 +913,7 @@ mod tests {
         };
         let result = build(&options).unwrap();
         let values = parse_env(&result.env);
-        assert_eq!(values.get("COMPOSE_PROFILES"), "operations,mysql,control");
+        assert_eq!(values.get("COMPOSE_PROFILES"), "operations,control");
         assert_eq!(values.get("MYSQL_SERVICE_ENABLED"), "true");
         assert_eq!(values.get("SERVICE_CONTROL_STACK_HOST_PATH"), "/srv/connect-stack");
         assert!(values.get("SERVICE_CONTROL_TOKEN").len() >= 32);
@@ -926,7 +926,7 @@ mod tests {
     fn production_speech_is_opt_in() {
         let result = build(&Options { flavor: Some("production".to_string()), ..Options::default() }).unwrap();
         let values = parse_env(&result.env);
-        assert_eq!(values.get("COMPOSE_PROFILES"), "operations,mysql");
+        assert_eq!(values.get("COMPOSE_PROFILES"), "operations");
         assert_eq!(values.get("SPEECH_ENABLED"), "false");
         assert_eq!(values.get("TRANSCRIPTION_ENABLED"), "false");
         assert_eq!(values.get("DICTATION_ENABLED"), "false");
