@@ -17,7 +17,7 @@ controlador e não podem ser interrompidos por ele.
 
 Nenhum envio/recebimento, áudio, vídeo, PTT, chamada ou provider depende do ASR.
 
-Instalações novas iniciam PostgreSQL e MySQL como infraestrutura, além de `operations`. Kafka, ZooKeeper, NATS e Traccar continuam disponíveis por perfis opcionais.
+Instalações PostgreSQL novas iniciam somente o banco PostgreSQL e `operations`. MySQL continua disponível como provedor alternativo no perfil `mysql`; Kafka, ZooKeeper, NATS e Traccar permanecem opcionais.
 Para habilitar fala, acrescente `transcription` quando necessário e configure
 `SPEECH_ENABLED`, `TRANSCRIPTION_ENABLED`, `DICTATION_ENABLED` e
 `MANAGER_FEATURE_TRANSCRIPTION` explicitamente, e provisione o modelo nativo com checksum.
