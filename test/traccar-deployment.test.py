@@ -19,7 +19,7 @@ class TraccarDeployment(unittest.TestCase):
   with self.assertRaises(ValueError):m.prepare('TRACCAR_ENABLED=true\nTRACCAR_MODE=internal\nTRACCAR_ADMIN_PASSWORD=short\n')
  def test_generation_idempotent_and_in_all_actual_api_stacks(self):
   subprocess.run(['python3','scripts/sync-traccar-deployments.py','--check'],cwd=ROOT,check=True)
-  inv=json.loads((ROOT/'docs/deployment/traccar-inventory.json').read_text());self.assertEqual(len(inv['apiComposeFiles']),9);self.assertEqual(inv['unsupportedComposeFiles'],[])
+  inv=json.loads((ROOT/'docs/deployment/traccar-inventory.json').read_text());self.assertEqual(len(inv['apiComposeFiles']),10);self.assertEqual(len(set(inv['apiComposeFiles'])),10);self.assertIn('deploy/canary/compose.yaml',inv['apiComposeFiles']);self.assertEqual(inv['unsupportedComposeFiles'],[])
   for name in inv['apiComposeFiles']:
    text=(ROOT/name).read_text();start=text.index('  # BEGIN OPTIONAL TRACCAR');end=text.index('  # END OPTIONAL TRACCAR')
    block=text[start:end];self.assertNotIn('TRACCAR_PUBLIC_URL',text,name);self.assertNotIn('    ports:',block);self.assertIn('SERVER_STATISTICS: ""',block);self.assertIn('argws-connect-traccar:6.15.3-alpine',block)
@@ -29,7 +29,7 @@ class TraccarDeployment(unittest.TestCase):
  def test_all_deployments_embed_bootstrap_without_host_source_file(self):
   inventory=json.loads((ROOT/'docs/deployment/traccar-inventory.json').read_text())['apiComposeFiles']
   generated=['deploy/fersoft/develop/compose.yaml','deploy/fersoft/production/compose.yaml']
-  files=inventory+generated;self.assertEqual(len(files),11)
+  files=inventory+generated;self.assertEqual(len(files),12);self.assertEqual(len(set(files)),12)
   code_extensions=('.cjs','.mjs','.js','.ts','.py','.sh')
   for name in files:
    raw=(ROOT/name).read_text();self.assertNotIn('traccar-bootstrap.cjs',raw,name)
