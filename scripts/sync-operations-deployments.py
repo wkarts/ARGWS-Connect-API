@@ -20,6 +20,9 @@ ENV_KEYS = {
     'OPERATIONS_AGENT_URL': 'http://operations:8092',
     'OPERATIONS_INTERNAL_TOKEN': 'CHANGE_ME_OPERATIONS_INTERNAL_TOKEN',
     'ARGWS_CONNECT_OPERATIONS_DATA_PATH': './volumes/operations',
+    'SERVICE_CONTROL_URL': 'http://service-control:8787',
+    'SERVICE_CONTROL_TOKEN': '',
+    'SERVICE_CONTROL_STACK_HOST_PATH': '',
     'OPERATIONS_HOT_DAYS': '3',
     'OPERATIONS_RETENTION_DAYS': '90',
 }
@@ -155,6 +158,72 @@ def compose_text(text, api, agent, network, image, full):
     return text
 
 
+
+def ensure_service_controller(text, api, network, compose_path):
+    """Compose-only opt-in control service, with no host-installed runtime."""
+    suffix = api[4:] if api.startswith('api-') else ''
+    name = 'service-control' + ('-' + suffix if suffix else '')
+    file_name = Path(compose_path).name
+    project_match = re.search(r'^name:\s*\$\{COMPOSE_PROJECT_NAME:-([^}]+)\}', text, re.M)
+    default_project = project_match.group(1) if project_match else 'argws-connect-api'
+    channel = 'develop' if ('develop' in compose_path or 'homologation' in compose_path or compose_path.endswith('.dev.yaml')) else 'main'
+    _, _, api_block = section(text, api)
+    api_block = environment(api_block, {
+        'SERVICE_CONTROL_URL': '${SERVICE_CONTROL_URL:-http://service-control:8787}',
+        'SERVICE_CONTROL_TOKEN': '${SERVICE_CONTROL_TOKEN:-}',
+    })
+    # Remove the legacy host systemd socket mount from the API container.
+    api_block = re.sub(
+        r'^[ \t]*- \$\{ARGWS_CONNECT_SERVICE_CONTROL_DATA_PATH[^\n]*:/run/connect-service-control:ro\n',
+        '', api_block, flags=re.M,
+    )
+    text = replace_service(text, api, api_block)
+    container_name = f'    container_name: {name}\n' if suffix else ''
+    template = f'''  {name}:
+    profiles: ["control"]
+    image: ${{SERVICE_CONTROL_IMAGE:-ghcr.io/wkarts/argws-connect-service-control:{channel}}}
+    pull_policy: always
+{container_name}    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 160m
+    cpus: "0.30"
+    pids_limit: 64
+    environment:
+      SERVICE_CONTROL_PROJECT: ${{COMPOSE_PROJECT_NAME:-{default_project}}}
+      SERVICE_CONTROL_STACK_HOST_PATH: ${{SERVICE_CONTROL_STACK_HOST_PATH:-}}
+      SERVICE_CONTROL_COMPOSE_DIR: ${{SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}}
+      SERVICE_CONTROL_COMPOSE_FILE: {file_name}
+      SERVICE_CONTROL_PORT: "8787"
+      SERVICE_CONTROL_TOKEN: ${{SERVICE_CONTROL_TOKEN:-}}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${{SERVICE_CONTROL_STACK_HOST_PATH:-.}}:${{SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}}:ro
+    expose: ["8787"]
+    networks:
+      {network}:
+        aliases: [service-control]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: ${{DOCKER_LOG_MAX_SIZE:-20m}}
+        max-file: "${{DOCKER_LOG_MAX_FILE:-5}}"
+'''
+    if re.search(r'^  ' + re.escape(name) + ':', text, re.M):
+        return replace_service(text, name, template)
+    _, end, _ = section(text, api)
+    return text[:end] + template + '\n' + text[end:]
+
+
 def ensure_optional_mysql(text, api, network):
     """Keep the normal Compose topology complete; MySQL remains profile-gated."""
     suffix = api[4:] if api.startswith('api-') else ''
@@ -264,6 +333,8 @@ def generate(root):
                 template = re.sub(r'^' + key + r'=[^\n]*', lambda _: line, template, flags=re.M)
             else:
                 template = template.rstrip() + '\n' + line + '\n'
+        controller_image_tag = 'develop' if path.startswith(('deploy/develop/', 'deploy/homologation/')) else 'main'
+        template = set_env_value(template, 'SERVICE_CONTROL_IMAGE', f'ghcr.io/wkarts/argws-connect-service-control:{controller_image_tag}')
         outputs[path] = template
     # Preserve Find Hub in the existing operations scope only. The independent
     # Find Hub generator owns its additional canonical/docs/Swarm Compose files.
@@ -274,6 +345,9 @@ def generate(root):
     traccar = run_path(str(root / 'scripts/sync-traccar-deployments.py'))
     additions = traccar['generate'](root, overrides=outputs)
     outputs.update({path: content for path, content in additions.items() if path in outputs})
+
+    for compose_path, api, network in MYSQL_CASES:
+        outputs[compose_path] = ensure_service_controller(outputs[compose_path], api, network, compose_path)
 
     return outputs
 
