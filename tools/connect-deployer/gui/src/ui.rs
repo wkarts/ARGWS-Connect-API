@@ -1,5 +1,5 @@
 // Interface Win32 nativa em Rust, sem WebView, Node.js, instalador auxiliar ou runtime externo.
-use argws_connect_deployer::{gui_generate, gui_validate, GuiGenerateRequest};
+use argws_connect_deployer::{gui_generate, gui_inspect, gui_validate, GuiGenerateRequest};
 use std::{
     ffi::c_void,
     path::PathBuf,
@@ -149,6 +149,8 @@ const ID_PREPARE: i32 = 100;
 const ID_VALIDATE: i32 = 101;
 const ID_OPEN: i32 = 102;
 const ID_BROWSE: i32 = 103;
+const ID_BROWSE_IMPORT: i32 = 104;
+const ID_READ_IMPORT: i32 = 105;
 const ID_CREDENTIALS: i32 = 110;
 const ID_TOKEN_MODE: i32 = 111;
 const ID_FORCE: i32 = 112;
@@ -160,7 +162,7 @@ const ID_SERVER_URL: i32 = 203;
 const ID_DOCS_URL: i32 = 204;
 const ID_PROJECT_NAME: i32 = 205;
 const ID_TOKEN: i32 = 206;
-const ID_CONTROL_HOST_PATH: i32 = 207;
+const ID_IMPORT_DIR: i32 = 207;
 
 const ID_OPERATIONS: i32 = 300;
 const ID_NATS: i32 = 301;
@@ -169,7 +171,8 @@ const ID_EXTENDED: i32 = 303;
 const ID_MYSQL: i32 = 304;
 const ID_TRACCAR: i32 = 305;
 const ID_TRANSCRIPTION: i32 = 306;
-const ID_CONTROL: i32 = 307;
+const ID_PUSHER: i32 = 307;
+const ID_SQS: i32 = 308;
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
@@ -415,14 +418,12 @@ unsafe fn request(hwnd: H) -> Result<GuiGenerateRequest, String> {
         (ID_MYSQL, "mysql"),
         (ID_TRACCAR, "traccar"),
         (ID_TRANSCRIPTION, "transcription"),
-        (ID_CONTROL, "control"),
+        (ID_PUSHER, "pusher"),
+        (ID_SQS, "sqs"),
     ] {
         if checked(hwnd, id) {
             modules.push(name.to_string());
         }
-    }
-    if checked(hwnd, ID_CONTROL) && text(hwnd, ID_CONTROL_HOST_PATH).trim().is_empty() {
-        return Err("Informe o caminho absoluto da stack no host Linux para ativar o controlador Docker.".to_string());
     }
     let auth = if checked(hwnd, ID_TOKEN_MODE) {
         "token".to_string()
@@ -441,7 +442,8 @@ unsafe fn request(hwnd: H) -> Result<GuiGenerateRequest, String> {
         server_url: text(hwnd, ID_SERVER_URL).trim().to_string(),
         docs_url: text(hwnd, ID_DOCS_URL).trim().to_string(),
         project_name: text(hwnd, ID_PROJECT_NAME).trim().to_string(),
-        service_control_stack_host_path: text(hwnd, ID_CONTROL_HOST_PATH).trim().to_string(),
+        import_dir: (!text(hwnd, ID_IMPORT_DIR).trim().is_empty())
+            .then(|| PathBuf::from(text(hwnd, ID_IMPORT_DIR).trim())),
         force: checked(hwnd, ID_FORCE),
     })
 }
@@ -560,8 +562,10 @@ unsafe extern "system" fn procedure(hwnd: H, message: u32, wparam: usize, _lpara
             checkbox(hwnd, ID_MYSQL, "MySQL (alternativo)", 670, 380, 160);
             checkbox(hwnd, ID_TRACCAR, "Traccar", 190, 412, 130);
             checkbox(hwnd, ID_TRANSCRIPTION, "Transcrição", 330, 412, 145);
-            checkbox(hwnd, ID_CONTROL, "Controle Docker", 490, 412, 180);
+            checkbox(hwnd, ID_PUSHER, "Pusher", 490, 412, 130);
+            checkbox(hwnd, ID_SQS, "SQS", 635, 412, 140);
             SendMessageW(GetDlgItem(hwnd, ID_OPERATIONS), 0x00f1, 1, 0);
+            SendMessageW(GetDlgItem(hwnd, ID_TRACCAR), 0x00f1, 1, 0);
             SendMessageW(GetDlgItem(hwnd, ID_TRANSCRIPTION), 0x00f1, 1, 0);
 
             label(hwnd, "Autenticação Traccar", 26, 454, 160, 26);
@@ -572,12 +576,14 @@ unsafe extern "system" fn procedure(hwnd: H, message: u32, wparam: usize, _lpara
             SendMessageW(GetDlgItem(hwnd, ID_TOKEN), EM_SETREADONLY, 1, 0);
             checkbox(hwnd, ID_FORCE, "Permitir substituir compose.yaml e .env existentes", 190, 486, 420);
 
-            label(hwnd, "Pasta no host Linux", 26, 524, 158, 26);
-            edit(hwnd, ID_CONTROL_HOST_PATH, "", 190, 520, 638);
+            label(hwnd, "Stack para importar", 26, 524, 158, 26);
+            edit(hwnd, ID_IMPORT_DIR, "", 190, 520, 353);
+            button(hwnd, ID_BROWSE_IMPORT, "Escolher...", 554, 520, 116);
+            button(hwnd, ID_READ_IMPORT, "Ler stack", 680, 520, 148);
             button(hwnd, ID_PREPARE, "Preparar stack", 26, 573, 190);
             button(hwnd, ID_VALIDATE, "Validar pasta", 226, 573, 190);
             button(hwnd, ID_OPEN, "Abrir pasta", 426, 573, 190);
-            label(hwnd, "A GUI gera apenas compose.yaml e .env; nenhuma instalação é feita no Linux.", 26, 618, 800, 24);
+            label(hwnd, "Edite uma stack local preservando credenciais; gere apenas compose.yaml e .env, sem SSH.", 26, 618, 800, 24);
             let status = status_box(hwnd, 900, 26, 652, 802, 92);
             STATUS.store(status, Ordering::Relaxed);
             0
