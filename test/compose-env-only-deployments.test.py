@@ -48,7 +48,7 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
 
     def test_fersoft_production_is_complete_but_optional_by_default(self):
         environment = env_values(ROOT / 'deploy/fersoft/production/env.example')
-        self.assertEqual(environment['COMPOSE_PROFILES'], 'operations,traccar,transcription')
+        self.assertEqual(environment['COMPOSE_PROFILES'], 'operations')
         self.assertEqual(environment['OPERATIONS_ENABLED'], 'true')
         for key in (
             'NATS_ENABLED', 'KAFKA_ENABLED', 'KAFKA_AUTO_CREATE_TOPICS',
@@ -57,13 +57,13 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
             self.assertEqual(environment[key], 'false', key)
         for key in ('TRACCAR_ENABLED', 'TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED',
                     'MANAGER_FEATURE_TRANSCRIPTION', 'DICTATION_ENABLED'):
-            self.assertEqual(environment[key], 'true', key)
-        self.assertEqual(environment['TRACCAR_MODE'], 'internal')
+            self.assertEqual(environment[key], 'false', key)
+        self.assertEqual(environment['TRACCAR_MODE'], 'disabled')
         self.assertEqual(environment['TRACCAR_DATABASE_MODE'], 'shared')
         self.assertEqual(environment['TRACCAR_DATABASE_HOST'], 'postgres-fersoft-connect-production')
         self.assertEqual(environment['TRACCAR_LEGACY_DB_PROFILE'], 'traccar-dedicated')
         self.assertEqual(environment['MYSQL_SERVICE_ENABLED'], 'false')
-        self.assertEqual(environment['TRACCAR_REPLICAS'], '1')
+        self.assertEqual(environment['TRACCAR_REPLICAS'], '0')
         self.assertEqual(environment['FINDHUB_MIN_TRACKING_INTERVAL_SECONDS'], '30')
         self.assertNotIn('SPEECH_TRANSCRIPTION_REPLICAS', environment)
         self.assertEqual(environment['TRANSCRIPTION_PROVIDER'], 'local')
@@ -105,8 +105,7 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
                     services[f'{service}-fersoft-connect-production']['profiles'],
                     profiles,
                 )
-                self.assertEqual(bool(set(profiles) & set(environment['COMPOSE_PROFILES'].split(','))),
-                                 service in ('traccar','traccar-db-prepare','traccar-bootstrap','transcription-service'))
+                self.assertTrue(set(profiles).isdisjoint(environment['COMPOSE_PROFILES'].split(',')))
         self.assertEqual(
             services['operations-fersoft-connect-production']['profiles'], ['operations']
         )
@@ -171,14 +170,14 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
         self.assertEqual(bootstrap['restart'], 'unless-stopped')
         self.assertIn('traccar-bootstrap-ready', command_text(bootstrap))
 
-    def test_develop_transcription_is_enabled_by_default_with_its_compose_profile(self):
+    def test_develop_transcription_is_available_but_not_started_by_default(self):
         environment = env_values(ROOT / 'deploy/develop/env.example')
         profiles = [item.strip() for item in environment['COMPOSE_PROFILES'].split(',') if item.strip()]
-        self.assertIn('transcription', profiles)
-        self.assertEqual(environment['TRANSCRIPTION_ENABLED'], 'true')
+        self.assertNotIn('transcription', profiles)
+        self.assertEqual(environment['TRANSCRIPTION_ENABLED'], 'false')
         self.assertEqual(environment['TRANSCRIPTION_PROVIDER'], 'local')
-        self.assertEqual(environment['SPEECH_ENABLED'], 'true')
-        self.assertEqual(environment['MANAGER_FEATURE_TRANSCRIPTION'], 'true')
+        self.assertEqual(environment['SPEECH_ENABLED'], 'false')
+        self.assertEqual(environment['MANAGER_FEATURE_TRANSCRIPTION'], 'false')
 
         develop = yaml.safe_load((ROOT / 'deploy/develop/compose.yaml').read_text(encoding='utf-8'))
         worker = develop['services']['transcription-service-argws-connect-develop']
@@ -228,7 +227,7 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
                 self.assertEqual(workers[0]['environment']['SPEECH_S3_BUCKET_NAME'], api['environment']['SPEECH_S3_BUCKET_NAME'])
                 self.assertTrue(any('/models' in str(volume) for volume in api.get('volumes', [])))
                 env = env_values(ROOT / environment_file)
-                enabled = True
+                enabled = False
                 self.assertEqual('transcription' in env.get('COMPOSE_PROFILES', '').split(','), enabled)
                 for flag in ('TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED', 'DICTATION_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION'):
                     self.assertEqual(env[flag], str(enabled).lower())
@@ -275,7 +274,7 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
         self.assertNotIn('/scripts/', raw)
         self.assertNotIn('../', raw)
 
-    def test_default_postgres_with_traccar_and_transcription_but_optional_brokers_off(self):
+    def test_postgres_default_and_heavy_services_optional(self):
         source = load('sync_core_database_env', ROOT / 'scripts/sync-core-database-env.py')
         for relative, expected in source.generate().items():
             with self.subTest(path=relative):
@@ -287,10 +286,10 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
                 for key in ('KAFKA_ENABLED', 'NATS_ENABLED', 'PUSHER_ENABLED', 'SQS_ENABLED'):
                     if key in env:
                         self.assertEqual(env[key], 'false', (relative, key))
-                self.assertIn('transcription', profiles)
-                self.assertIn('traccar', profiles)
-                self.assertEqual(env['TRACCAR_ENABLED'], 'true')
-                self.assertEqual(env['SPEECH_ENABLED'], 'true')
+                self.assertNotIn('transcription', profiles)
+                self.assertNotIn('traccar', profiles)
+                self.assertEqual(env['TRACCAR_ENABLED'], 'false')
+                self.assertEqual(env['SPEECH_ENABLED'], 'false')
 
     def test_fersoft_generator_is_synchronized(self):
         sync = load('sync_fersoft', ROOT / 'scripts/sync-fersoft-deployments.py')
