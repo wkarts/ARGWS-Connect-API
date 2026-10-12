@@ -33,6 +33,7 @@ jobs:
       - name: Compose controller deployment contracts
         run: |
           python3 -m pip install --break-system-packages pyyaml
+          python3 test/service-control-deployment.test.py
           python3 scripts/sync-operations-deployments.py --check
           python3 scripts/sync-fersoft-deployments.py --check
 
