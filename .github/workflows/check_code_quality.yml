@@ -83,7 +83,7 @@ jobs:
           python3 - <<'PY'
           import subprocess,sys
           files=subprocess.check_output(['git','diff','--name-only'],text=True).splitlines()
-          allowed=lambda p: p.startswith(('deploy/','docs/openapi/','docs/deployment/','docs/operations/','test/fixtures/')) or p in ('.env.example','env.example','docker-compose.yaml','docker-compose.dev.yaml')
+          allowed=lambda p: p.startswith(('deploy/','docs/openapi/','docs/deployment/','docs/operations/','test/fixtures/')) or p in ('.env.example','env.example','docker-compose.yaml','docker-compose.dev.yaml','Docker/swarm/argws_connect_api_v2.yaml')
           bad=[p for p in files if not allowed(p) or p.endswith('/.env') or p=='.env']
           if bad: sys.exit('Refusing unexpected generated files: '+', '.join(bad))
           print('Reviewed generated paths:',len(files),files[:35])
@@ -92,7 +92,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git add -- .env.example env.example docker-compose.yaml docker-compose.dev.yaml deploy docs/openapi docs/deployment docs/operations test/fixtures/speech-protected-deployments.json
+          git add -- .env.example env.example docker-compose.yaml docker-compose.dev.yaml Docker/swarm/argws_connect_api_v2.yaml deploy docs/openapi docs/deployment docs/operations test/fixtures/speech-protected-deployments.json
           if git diff --cached --quiet; then
             echo 'Artifacts already synchronized'; exit 0
           fi
