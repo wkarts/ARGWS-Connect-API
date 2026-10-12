@@ -108,3 +108,27 @@ test('the controller never allows non-allowlisted API and databases', () => {
     assert.throws(() => groupServices('argws-connect-production', value));
   }
 });
+
+test('container bootstrap validates exact host path, project and secret before Docker access', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { optionsFromEnvironment } = require('../operations-agent/service-control-host.cjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'connect-control-config-'));
+  try {
+    fs.writeFileSync(path.join(root, 'compose.yaml'), 'name: project\nservices: {}\n');
+    fs.writeFileSync(path.join(root, '.env'), 'COMPOSE_PROJECT_NAME=argws-connect-production\n');
+    const options = {
+      SERVICE_CONTROL_PROJECT: 'argws-connect-production',
+      SERVICE_CONTROL_COMPOSE_DIR: root,
+      SERVICE_CONTROL_STACK_HOST_PATH: root,
+      SERVICE_CONTROL_COMPOSE_FILE: 'compose.yaml',
+      SERVICE_CONTROL_TOKEN: 'a'.repeat(64),
+    };
+    assert.equal(optionsFromEnvironment(options).directory, root);
+    assert.throws(() => optionsFromEnvironment({ ...options, SERVICE_CONTROL_STACK_HOST_PATH: '/other/path' }));
+    assert.throws(() => optionsFromEnvironment({ ...options, SERVICE_CONTROL_TOKEN: '' }));
+    assert.throws(() => optionsFromEnvironment({ ...options, SERVICE_CONTROL_PROJECT: '../../host' }));
+    assert.throws(() => optionsFromEnvironment({ ...options, SERVICE_CONTROL_COMPOSE_FILE: '../../compose.yaml' }));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
