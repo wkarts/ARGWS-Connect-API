@@ -194,6 +194,7 @@ def ensure_service_controller(text, api, network, compose_path):
     pids_limit: 64
     environment:
       SERVICE_CONTROL_PROJECT: ${{COMPOSE_PROJECT_NAME:-{default_project}}}
+      SERVICE_CONTROL_TRACCAR_DATABASE_MODE: ${{TRACCAR_DATABASE_MODE:-dedicated}}
       SERVICE_CONTROL_STACK_HOST_PATH: ${{SERVICE_CONTROL_STACK_HOST_PATH:-}}
       SERVICE_CONTROL_COMPOSE_DIR: ${{SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}}
       SERVICE_CONTROL_COMPOSE_FILE: {file_name}
