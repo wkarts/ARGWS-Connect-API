@@ -156,6 +156,21 @@ def compose_text(text, api, agent, network, image, full):
 
 
 
+def without_deprecated_controller(text):
+    """Remove only the retired Compose service and its API env wiring.
+
+    No unrelated service, data volume, or dependency is modified.
+    """
+    text = re.sub(
+        r'(?ms)^  service-control(?:-[a-z0-9_-]+)?:\\n.*?'
+        r'(?=^  [a-zA-Z][a-zA-Z0-9_.-]*:\\n|^[a-zA-Z][^\\n]*:\\n|\\Z)',
+        '', text,
+    )
+    text = re.sub(r'^      (?:- )?SERVICE_CONTROL_(?:URL|TOKEN)(?:[:=]).*\\n',
+                  '', text, flags=re.M)
+    return text
+
+
 def ensure_optional_mysql(text, api, network):
     """Keep the normal Compose topology complete; MySQL remains profile-gated."""
     suffix = api[4:] if api.startswith('api-') else ''
@@ -233,9 +248,9 @@ def generate(root):
     """
     outputs = {}
     for path, api, agent, network, image, full in CASES:
-        outputs[path] = compose_text((root / path).read_text(), api, agent, network, image, full)
+        outputs[path] = compose_text(without_deprecated_controller((root / path).read_text()), api, agent, network, image, full)
     for path in COMPOSE_ONLY_CASES:
-        outputs[path] = (root / path).read_text()
+        outputs[path] = without_deprecated_controller((root / path).read_text())
     for path, api, network in MYSQL_CASES:
         source = outputs.get(path, (root / path).read_text())
         outputs[path] = ensure_optional_mysql(source, api, network)
