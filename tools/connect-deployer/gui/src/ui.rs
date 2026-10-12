@@ -173,6 +173,7 @@ const ID_TRACCAR: i32 = 305;
 const ID_TRANSCRIPTION: i32 = 306;
 const ID_PUSHER: i32 = 307;
 const ID_SQS: i32 = 308;
+const ID_TRACCAR_DB_DEDICATED: i32 = 309;
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
@@ -415,6 +416,8 @@ unsafe fn read_import(hwnd: H) -> Result<(), String> {
     if dir.trim().is_empty() { return Err("Escolha uma pasta local para importar.".into()) }
     let report = gui_inspect(dir.trim())?;
     set_text(hwnd, ID_PROJECT_NAME, &report.project);
+    SendMessageW(GetDlgItem(hwnd, ID_TRACCAR_DB_DEDICATED), 0x00f1,
+        usize::from(report.traccar_database_mode == "dedicated"), 0);
     set_text(hwnd, ID_SERVER_URL, &report.public_url);
     if let Some(index) = argws_connect_deployer::GUI_FLAVORS.iter()
         .position(|flavor| *flavor == report.flavor) {
@@ -506,12 +509,11 @@ unsafe fn request(hwnd: H) -> Result<GuiGenerateRequest, String> {
         import_dir: (!import_dir.trim().is_empty()).then(|| PathBuf::from(import_dir.trim())),
         traccar_auth: if !import_dir.trim().is_empty() { String::new() } else { auth },
         traccar_token: text(hwnd, ID_TOKEN).trim().to_string(),
+        traccar_dedicated: checked(hwnd, ID_TRACCAR_DB_DEDICATED),
         traccar_admin_email: String::new(),
         server_url: text(hwnd, ID_SERVER_URL).trim().to_string(),
         docs_url: text(hwnd, ID_DOCS_URL).trim().to_string(),
         project_name: text(hwnd, ID_PROJECT_NAME).trim().to_string(),
-        import_dir: (!text(hwnd, ID_IMPORT_DIR).trim().is_empty())
-            .then(|| PathBuf::from(text(hwnd, ID_IMPORT_DIR).trim())),
         force: checked(hwnd, ID_FORCE),
     })
 }
@@ -635,24 +637,25 @@ unsafe extern "system" fn procedure(hwnd: H, message: u32, wparam: usize, _lpara
             SendMessageW(GetDlgItem(hwnd, ID_OPERATIONS), 0x00f1, 1, 0);
             SendMessageW(GetDlgItem(hwnd, ID_TRACCAR), 0x00f1, 1, 0);
             SendMessageW(GetDlgItem(hwnd, ID_TRANSCRIPTION), 0x00f1, 1, 0);
+            checkbox(hwnd, ID_TRACCAR_DB_DEDICATED, "Banco PostgreSQL dedicado do Traccar (compatibilidade)", 190, 440, 580);
 
-            label(hwnd, "Autenticação Traccar", 26, 454, 160, 26);
-            radio(hwnd, ID_CREDENTIALS, "Credenciais internas (recomendado)", 190, 450, 270);
-            radio(hwnd, ID_TOKEN_MODE, "Token existente", 470, 450, 170);
+            label(hwnd, "Autenticação Traccar", 26, 485, 160, 26);
+            radio(hwnd, ID_CREDENTIALS, "Credenciais internas (recomendado)", 190, 481, 270);
+            radio(hwnd, ID_TOKEN_MODE, "Token existente", 470, 481, 170);
             SendMessageW(GetDlgItem(hwnd, ID_CREDENTIALS), 0x00f1, 1, 0);
-            edit(hwnd, ID_TOKEN, "", 650, 450, 178);
+            edit(hwnd, ID_TOKEN, "", 650, 481, 178);
             SendMessageW(GetDlgItem(hwnd, ID_TOKEN), EM_SETREADONLY, 1, 0);
-            checkbox(hwnd, ID_FORCE, "Permitir substituir compose.yaml e .env existentes", 190, 486, 420);
+            checkbox(hwnd, ID_FORCE, "Permitir substituir compose.yaml e .env existentes", 190, 517, 420);
 
-            label(hwnd, "Stack para importar", 26, 524, 158, 26);
-            edit(hwnd, ID_IMPORT_DIR, "", 190, 520, 353);
-            button(hwnd, ID_BROWSE_IMPORT, "Escolher...", 554, 520, 116);
-            button(hwnd, ID_READ_IMPORT, "Ler stack", 680, 520, 148);
-            button(hwnd, ID_PREPARE, "Preparar stack", 26, 573, 190);
-            button(hwnd, ID_VALIDATE, "Validar pasta", 226, 573, 190);
-            button(hwnd, ID_OPEN, "Abrir pasta", 426, 573, 190);
-            label(hwnd, "Edite uma stack local preservando credenciais; gere apenas compose.yaml e .env, sem SSH.", 26, 618, 800, 24);
-            let status = status_box(hwnd, 900, 26, 652, 802, 92);
+            label(hwnd, "Stack para importar", 26, 555, 158, 26);
+            edit(hwnd, ID_IMPORT_DIR, "", 190, 551, 353);
+            button(hwnd, ID_BROWSE_IMPORT, "Escolher...", 554, 551, 116);
+            button(hwnd, ID_READ_IMPORT, "Ler stack", 680, 551, 148);
+            button(hwnd, ID_PREPARE, "Preparar stack", 26, 604, 190);
+            button(hwnd, ID_VALIDATE, "Validar pasta", 226, 604, 190);
+            button(hwnd, ID_OPEN, "Abrir pasta", 426, 604, 190);
+            label(hwnd, "Edite uma stack local preservando credenciais; gere apenas compose.yaml e .env, sem SSH.", 26, 649, 800, 24);
+            let status = status_box(hwnd, 900, 26, 683, 802, 92);
             STATUS.store(status, Ordering::Relaxed);
             0
         }
