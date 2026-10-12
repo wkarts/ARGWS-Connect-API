@@ -72,6 +72,62 @@ class TraccarDeployment(unittest.TestCase):
      self.assertFalse(source.endswith(code_extensions),f'{name}: source code cannot be mounted at runtime')
   copies=sorted(path.relative_to(ROOT).as_posix() for path in ROOT.rglob('traccar-bootstrap.cjs') if '.git' not in path.parts)
   self.assertEqual(copies,['scripts/traccar-bootstrap.cjs'])
+ def test_shared_database_is_opt_in_for_new_templates_and_legacy_volume_is_preserved(self):
+  source=ROOT/'deploy/production/compose.yaml'
+  envpath=ROOT/'deploy/production/env.example'
+  raw=source.read_text(encoding='utf-8')
+  settings=(envpath.read_text(encoding='utf-8'))
+  self.assertIn('TRACCAR_DATABASE_MODE=shared',settings)
+  self.assertIn('TRACCAR_DATABASE_HOST=postgres-argws-connect-production',settings)
+  self.assertIn('TRACCAR_LEGACY_DB_PROFILE=traccar-dedicated',settings)
+  services=yaml.safe_load(raw)['services']
+  tracker=services['traccar-argws-connect-production']
+  legacy=services['traccar-postgres-argws-connect-production']
+  setup=services['traccar-db-prepare-argws-connect-production']
+  self.assertEqual(legacy['profiles'],['${TRACCAR_LEGACY_DB_PROFILE:-traccar}'])
+  self.assertEqual(setup['profiles'],['traccar'])
+  self.assertEqual(tracker['depends_on']['traccar-db-prepare-argws-connect-production']['condition'],'service_completed_successfully')
+  self.assertIn('${TRACCAR_DATABASE_HOST:-traccar-postgres-argws-connect-production}',tracker['environment']['DATABASE_URL'])
+  self.assertNotIn('volumes',setup)
+  self.assertTrue(setup['read_only'])
+  command=setup['command'];command=command[0] if isinstance(command,list) else command
+  self.assertIn('CREATE ROLE traccar LOGIN PASSWORD',command)
+  self.assertIn('CREATE DATABASE traccar OWNER traccar',command)
+  self.assertIn('TRACCAR_DATABASE_MODE',command)
+  self.assertIn('LEGACY_POSTGRES_HOST',command)
+  self.assertIn('PRIMARY_POSTGRES_HOST',command)
+  self.assertIn('psql --no-password',command)
+  assert_bash=subprocess.run(['bash','-n'],input=command.replace('$','
+  sync=load=None
+  spec=importlib.util.spec_from_file_location('sync_traccar',ROOT/'scripts/sync-traccar-deployments.py');sync=importlib.util.module_from_spec(spec);spec.loader.exec_module(sync)
+  command=sync.traccar_postgres_command().replace('$$','$')
+  result=subprocess.run(['bash','-n'],input=command,text=True,capture_output=True)
+  self.assertEqual(result.returncode,0,result.stderr)
+  self.assertIn('postgres --single',command)
+  self.assertIn('role "postgres" does not exist',command)
+  self.assertIn('role "traccar" does not exist',command)
+ def test_named_official_stacks_preserve_container_identity(self):
+  for stack in ['production','develop','canonical']:
+   text=(ROOT/f'deploy/{stack}/compose.yaml').read_text()
+   for service in ['traccar','traccar-postgres','traccar-bootstrap']:
+    name=f'{service}-argws-connect-{stack}'
+    self.assertIn(f'  {name}:\n    container_name: {name}\n',text)
+ def test_root_does_not_ship_a_host_prepare_helper(self):self.assertFalse((ROOT/'prepare-env.sh').exists())
+ def test_existing_sync_contracts_still_pass(self):
+  for file in ['sync-findhub-deployments.py','sync-operations-deployments.py']:subprocess.run(['python3','scripts/'+file,'--check'],cwd=ROOT,check=True)
+if __name__=='__main__':unittest.main()
+),text=True,capture_output=True)
+  self.assertEqual(assert_bash.returncode,0,assert_bash.stderr)
+  self.assertTrue(any('traccar-postgres' in str(mount) for mount in legacy['volumes']))
+
+ def test_existing_env_without_shared_mode_keeps_dedicated_database(self):
+  content='TRACCAR_ENABLED=true\\nTRACCAR_MODE=internal\\nTRACCAR_ADMIN_PASSWORD='+('a'*40)+'\\nTRACCAR_DATABASE_PASSWORD='+('b'*40)+'\\nCOMPOSE_PROFILES=traccar\\n'
+  result=m.prepare(content)
+  env=m.parse(result)
+  self.assertEqual(env['TRACCAR_DATABASE_MODE'],'dedicated')
+  self.assertEqual(env['TRACCAR_LEGACY_DB_PROFILE'],'traccar')
+  self.assertEqual(env['COMPOSE_PROFILES'],'traccar')
+
  def test_traccar_postgres_recovery_command_is_valid_bash(self):
   sync=load=None
   spec=importlib.util.spec_from_file_location('sync_traccar',ROOT/'scripts/sync-traccar-deployments.py');sync=importlib.util.module_from_spec(spec);spec.loader.exec_module(sync)
