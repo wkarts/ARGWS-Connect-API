@@ -17,7 +17,6 @@ const GROUPS = Object.freeze({
   traccar: { profile: 'traccar', services: ['traccar-postgres', 'traccar', 'traccar-bootstrap'] },
   nats: { profile: 'nats', services: ['nats'] },
   transcription: { profile: 'transcription', services: ['transcription-service'] },
-  mysql: { profile: 'mysql', services: ['mysql-volume-init', 'mysql'] },
 });
 
 function validateProject(value) {
@@ -144,7 +143,7 @@ function makeHandler(config, execute) {
       res.end(JSON.stringify(body));
     };
     if (req.url === '/health' && req.method === 'GET') return send(200, { status: 'ok' });
-    const match = /^\/v1\/services\/(kafka|traccar|nats|transcription|mysql)(?:\/(start|stop))?$/.exec(req.url || '');
+    const match = /^\/v1\/services\/(kafka|traccar|nats|transcription)(?:\/(start|stop))?$/.exec(req.url || '');
     if (!match) return send(404, { error: 'Unknown resource' });
     if (req.method === 'GET' && !match[2]) {
       try { return send(200, await inspectServices(match[1], config, execute)); }
