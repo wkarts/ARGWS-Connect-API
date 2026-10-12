@@ -16,8 +16,6 @@ services:
     env_file:
     - .env
     environment:
-      SERVICE_CONTROL_TOKEN: ${SERVICE_CONTROL_TOKEN:-}
-      SERVICE_CONTROL_URL: ${SERVICE_CONTROL_URL:-http://service-control:8787}
       SPEECH_ENGINE: ${SPEECH_ENGINE:-whisper.cpp}
       SPEECH_S3_BUCKET_NAME: ${SPEECH_S3_BUCKET_NAME:-}
       DICTATION_ENABLED: ${DICTATION_ENABLED:-false}
@@ -109,56 +107,6 @@ services:
       timeout: 5s
       retries: 10
       start_period: 60s
-    logging:
-      driver: json-file
-      options:
-        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
-        max-file: ${DOCKER_LOG_MAX_FILE:-5}
-  service-control-fersoft-connect-develop:
-    profiles:
-    - control
-    image: ${SERVICE_CONTROL_IMAGE:-ghcr.io/wkarts/argws-connect-service-control:develop}
-    pull_policy: always
-    container_name: service-control-fersoft-connect-develop
-    restart: unless-stopped
-    init: true
-    read_only: true
-    tmpfs:
-    - /tmp:size=16m
-    cap_drop:
-    - ALL
-    security_opt:
-    - no-new-privileges:true
-    mem_limit: 256m
-    cpus: '0.40'
-    pids_limit: 64
-    environment:
-      SERVICE_CONTROL_PROJECT: ${COMPOSE_PROJECT_NAME:-fersoft-connect-develop}
-      SERVICE_CONTROL_TRACCAR_DATABASE_MODE: ${TRACCAR_DATABASE_MODE:-dedicated}
-      SERVICE_CONTROL_STACK_HOST_PATH: ${SERVICE_CONTROL_STACK_HOST_PATH:-}
-      SERVICE_CONTROL_COMPOSE_DIR: ${SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}
-      SERVICE_CONTROL_COMPOSE_FILE: compose.yaml
-      SERVICE_CONTROL_PORT: '8787'
-      SERVICE_CONTROL_TOKEN: ${SERVICE_CONTROL_TOKEN:-}
-    volumes:
-    - /var/run/docker.sock:/var/run/docker.sock
-    - ${SERVICE_CONTROL_STACK_HOST_PATH:-.}:${SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}:ro
-    expose:
-    - '8787'
-    networks:
-      fersoft-connect-develop-net:
-        aliases:
-        - service-control
-    healthcheck:
-      test:
-      - CMD
-      - node
-      - -e
-      - fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
     logging:
       driver: json-file
       options:
