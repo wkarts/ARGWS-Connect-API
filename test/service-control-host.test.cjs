@@ -5,7 +5,7 @@ const http = require('node:http');
 const { GROUPS, groupServices, validateProject, composeArgs, makeHandler } = require('../operations-agent/service-control-host.cjs');
 
 test('controller exposes only fixed service families within one Compose project', () => {
-  assert.deepEqual(Object.keys(GROUPS), ['kafka', 'traccar', 'nats', 'transcription', 'mysql']);
+  assert.deepEqual(Object.keys(GROUPS), ['kafka', 'traccar', 'nats', 'transcription']);
   assert.deepEqual(groupServices('argws-connect-develop', 'kafka'), {
     profile: 'kafka',
     names: [
@@ -20,6 +20,10 @@ test('controller exposes only fixed service families within one Compose project'
     assert.throws(() => validateProject(value));
   }
   assert.throws(() => groupServices('argws-connect-develop', 'api'));
+  assert.throws(() => groupServices('argws-connect-develop', 'mysql'));
+  assert.throws(() => groupServices('argws-connect-develop', 'postgres'));
+  assert.throws(() => groupServices('argws-connect-develop', 'pusher'));
+  assert.throws(() => groupServices('argws-connect-develop', 'sqs'));
   assert.throws(() => groupServices('argws-connect-develop', '../../etc'));
 });
 
@@ -61,6 +65,8 @@ test('host controller refuses unsupported resources, bodies and mutations of ano
   }
   try {
     assert.equal((await request('/v1/services/../api/start', 'POST')).status, 404);
+    assert.equal((await request('/v1/services/mysql/stop', 'POST')).status, 404);
+    assert.equal((await request('/v1/services/postgres/stop', 'POST')).status, 404);
     assert.equal((await request('/v1/services/nats/start', 'POST', '{}')).status, 400);
     assert.equal((await request('/v1/services/nats/start', 'POST')).status, 503);
     assert.equal(commands.filter((args) => args.includes('up')).length, 0);
