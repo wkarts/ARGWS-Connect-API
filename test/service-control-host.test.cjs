@@ -38,7 +38,7 @@ test('Docker Compose arguments are array-only and tied to exact project', () => 
 
 test('host controller refuses unsupported resources, bodies and mutations of another project', async () => {
   const commands = [];
-  const config = { project: 'argws-connect-production', directory: '/root/fake' };
+  const config = { project: 'argws-connect-production', directory: '/root/fake', token: 'a'.repeat(64) };
   const execute = async (args) => {
     commands.push(args);
     if (args.includes('config')) return JSON.stringify({
@@ -53,7 +53,7 @@ test('host controller refuses unsupported resources, bodies and mutations of ano
     return new Promise((resolve, reject) => {
       const req = http.request({
         hostname: '127.0.0.1', port, method, path: resource,
-        headers: body ? { 'Content-Length': Buffer.byteLength(body) } : undefined,
+        headers: { 'X-Control-Token': config.token, ...(body ? { 'Content-Length': Buffer.byteLength(body) } : {}) },
       }, (res) => {
         let text = '';
         res.on('data', (data) => { text += data; });
@@ -65,6 +65,7 @@ test('host controller refuses unsupported resources, bodies and mutations of ano
   }
   try {
     assert.equal((await request('/v1/services/../api/start', 'POST')).status, 404);
+    assert.equal((await request('/v1/services/mysql/start', 'POST')).status, 404);
     assert.equal((await request('/v1/services/mysql/stop', 'POST')).status, 404);
     assert.equal((await request('/v1/services/postgres/stop', 'POST')).status, 404);
     assert.equal((await request('/v1/services/nats/start', 'POST', '{}')).status, 400);
@@ -73,5 +74,22 @@ test('host controller refuses unsupported resources, bodies and mutations of ano
     assert.equal(commands.filter((args) => args.includes('stop')).length, 0);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('internal controller token is mandatory and timing-safe', () => {
+  const { authorized } = require('../operations-agent/service-control-host.cjs');
+  const token = 'x'.repeat(64);
+  assert.equal(authorized(token, token), true);
+  assert.equal(authorized('x'.repeat(63), token), false);
+  assert.equal(authorized('y'.repeat(64), token), false);
+  assert.equal(authorized(undefined, token), false);
+  assert.equal(authorized(token, ''), false);
+});
+
+test('the controller never allows non-allowlisted API and databases', () => {
+  const { groupServices } = require('../operations-agent/service-control-host.cjs');
+  for (const value of ['postgres', 'mysql', 'api', 'service-control', 'sqs', 'pusher']) {
+    assert.throws(() => groupServices('argws-connect-production', value));
   }
 });
