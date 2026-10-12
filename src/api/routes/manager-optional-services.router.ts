@@ -1,6 +1,7 @@
 import { globalAdmin } from '@api/routes/manager-embedding.router';
 import {
-  ManagerOptionalServicesService, optionalServicesAdminError,
+  ManagerOptionalServicesService,
+  optionalServicesAdminError,
 } from '@api/services/manager-optional-services.service';
 import { Request, Response, Router } from 'express';
 
@@ -19,14 +20,20 @@ export class ManagerOptionalServicesRouter {
     try {
       res.set('Cache-Control', 'no-store');
       res.json({ services: await this.service.listing() });
-    } catch (error) { this.fail(res, error); }
+    } catch (error) {
+      this.fail(res, error);
+    }
   }
   private async update(req: Request, res: Response): Promise<void> {
     try {
       res.set('Cache-Control', 'no-store');
       const input = req.body;
-      if (!input || typeof input !== 'object' || Array.isArray(input) ||
-        Object.keys(input).some((key) => !['version', 'enabled', 'confirmImpact'].includes(key))) {
+      if (
+        !input ||
+        typeof input !== 'object' ||
+        Array.isArray(input) ||
+        Object.keys(input).some((key) => !['version', 'enabled', 'confirmImpact'].includes(key))
+      ) {
         res.status(400).json({ error: 'Configuração inválida.' });
         return;
       }
@@ -37,6 +44,8 @@ export class ManagerOptionalServicesRouter {
         confirmImpact: input.confirmImpact,
       });
       res.json(service);
-    } catch (error) { this.fail(res, error); }
+    } catch (error) {
+      this.fail(res, error);
+    }
   }
 }
