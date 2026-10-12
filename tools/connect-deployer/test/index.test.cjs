@@ -26,12 +26,12 @@ test('seleciona modulos sem ativar extended acidentalmente', () => {
   assert.notEqual(env.get('AUTHENTICATION_API_KEY'), '');
 });
 
-test('speech is opt-in in production and enabled when explicitly selected', () => {
+test('Traccar and speech start by default in fresh production; can be disabled', () => {
   const standard = parseEnv(build({ flavor: 'production', sets: [] }).env);
-  assert.equal(standard.get('COMPOSE_PROFILES'), 'operations');
-  assert.equal(standard.has('SPEECH_ENABLED'), false);
-  assert.equal(standard.has('TRANSCRIPTION_ENABLED'), false);
-  assert.equal(standard.has('DICTATION_ENABLED'), false);
+  assert.equal(standard.get('COMPOSE_PROFILES'), 'operations,traccar,transcription');
+  assert.equal(standard.get('SPEECH_ENABLED'), 'true');
+  assert.equal(standard.get('TRANSCRIPTION_ENABLED'), 'true');
+  assert.equal(standard.get('DICTATION_ENABLED'), 'true');
   assert.equal(standard.has('SPEECH_WORKER_MODE'), false);
   assert.equal(standard.has('SPEECH_TRANSCRIPTION_REPLICAS'), false);
   const selected = parseEnv(build({ flavor: 'canonical', modules: 'transcription', sets: [] }).env);
@@ -43,7 +43,7 @@ test('speech is opt-in in production and enabled when explicitly selected', () =
 });
 
 test('all flavors share one pool and respect an explicit dictation preference', () => {
-  for (const flavor of ['develop', 'homologation', 'production', 'canonical', 'dockge', 'cloudpanel']) {
+  for (const flavor of ['develop', 'canary', 'homologation', 'production', 'canonical', 'dockge', 'cloudpanel']) {
     const result = build({ flavor, modules: 'transcription', sets: ['DICTATION_ENABLED=false'] });
     const env = parseEnv(result.env);
     assert.equal(env.get('DICTATION_ENABLED'), 'false');
@@ -67,7 +67,7 @@ test('imported speech flags remain unchanged while old replica counts are reconc
   const imported = parseEnv(build({ flavor: 'develop', fromEnv: file, sets: [] }).env);
   assert.equal(imported.get('SPEECH_ENABLED'), 'false');
   assert.equal(imported.get('DICTATION_ENABLED'), 'false');
-  assert.equal(imported.has('SPEECH_TRANSCRIPTION_REPLICAS'), false);
+  assert.equal(imported.get('SPEECH_TRANSCRIPTION_REPLICAS'), '3', 'keep installed legacy settings until explicitly migrated');
   assert.equal(imported.get('SPEECH_S3_BUCKET_NAME'), 'installed-private-speech');
   fs.writeFileSync(file, initial.env.replace(/^SPEECH_S3_BUCKET_NAME=.*\n/m, ''));
   const withoutBucket = parseEnv(build({ flavor: 'develop', fromEnv: file, sets: [] }).env);
@@ -80,30 +80,67 @@ test('extended seleciona NATS e Kafka', () => {
   assert.equal(parseEnv(result.env).get('COMPOSE_PROFILES'), 'nats,kafka,extended');
 });
 
-test('runtime controller is a Compose profile and deployer generates only compose.yaml plus .env', () => {
-  const result = build({ flavor: 'develop', modules: 'operations,control', sets: [], output: '/tmp/connect-service-control' });
-  const env = parseEnv(result.env);
-  assert.equal(env.get('COMPOSE_PROFILES'), 'operations,control');
-  assert.equal(env.has('MYSQL_SERVICE_ENABLED'), false);
-  assert.ok(env.get('SERVICE_CONTROL_TOKEN').length >= 32);
-  assert.match(result.compose, /service-control-argws-connect-develop:/);
-  assert.doesNotMatch(result.compose, /install-service-control-host\.sh|systemctl/);
-  assert.match(result.compose, /\/var\/run\/docker\.sock:\/var\/run\/docker\.sock/);
+test('new deployments use only Compose and .env without a Docker controller', () => {
+  const result = build({ flavor:'develop', sets:[] });
+  assert.equal(parseEnv(result.env).get('COMPOSE_PROFILES'),'operations,traccar,transcription');
+  assert.doesNotMatch(result.compose,/service-control|docker\.sock|systemctl|SERVICE_CONTROL_/);
 });
 
-test('new deployments are compact and Manager-first, imported settings stay intact', () => {
+test('new Deployer packages omit disabled transport flags without removing enabled Traccar/ASR', () => {
   const env = parseEnv(build({ flavor: 'production', sets: [] }).env);
   for (const key of ['PUSHER_ENABLED', 'SQS_ENABLED', 'NATS_ENABLED',
-    'KAFKA_ENABLED', 'TRACCAR_ENABLED', 'SPEECH_ENABLED', 'MYSQL_SERVICE_ENABLED',
+    'KAFKA_ENABLED', 'MYSQL_SERVICE_ENABLED',
     'SERVICE_CONTROL_TOKEN', 'SERVICE_CONTROL_URL']) {
     assert.equal(env.has(key), false, key);
   }
   assert.equal(env.get('DATABASE_PROVIDER'), 'postgresql');
+  assert.equal(env.get('TRACCAR_ENABLED'), 'true');
+  assert.equal(env.get('SPEECH_ENABLED'), 'true');
   assert.equal(env.get('TRACCAR_DATABASE_MODE'), 'shared');
   assert.ok(env.get('TRACCAR_ADMIN_PASSWORD').length >= 32);
   assert.ok(env.get('TRACCAR_DATABASE_PASSWORD').length >= 32);
   const manual = parseEnv(build({ flavor: 'production', sets: ['SQS_ENABLED=false'] }).env);
   assert.equal(manual.get('SQS_ENABLED'), 'false');
+});
+
+test('Canary has an isolated project, URL, network and ports', () => {
+  const env = parseEnv(build({flavor:'canary', sets:[]}).env);
+  assert.equal(env.get('COMPOSE_PROJECT_NAME'),'argws-connect-canary');
+  assert.match(env.get('DATABASE_CONNECTION_URI'),/argws_connect_canary/);
+  assert.equal(env.get('ARGWS_CONNECT_API_HOST_PORT'),'38084');
+  assert.equal(env.get('ARGWS_CONNECT_DOCS_HOST_PORT'),'38184');
+  assert.match(env.get('SERVER_URL'),/canary/);
+  assert.equal(env.get('COMPOSE_PROFILES'),'operations,traccar,transcription');
+});
+
+test('offline import identifies environment and reuses secrets without SSH or Docker mutations', (t) => {
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'connect-import-'));
+  t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+  const initial=build({flavor:'canary',sets:[]});
+  fs.writeFileSync(path.join(directory,'compose.yaml'),initial.compose);
+  const apiKey='existing-api-secret-do-not-change';
+  fs.writeFileSync(path.join(directory,'.env'),initial.env.replace(/^AUTHENTICATION_API_KEY=.*/m,'AUTHENTICATION_API_KEY='+apiKey)+'CUSTOM_USER_PARAMETER=safe-value\n');
+  const inspection=require(tool).inspectInstallation({importDir:directory,json:false});
+  assert.equal(inspection.detectedFlavor,'canary');
+  assert.equal(inspection.requiresSSH,false);
+  assert.equal(inspection.project,'argws-connect-canary');
+  const edited=build({importDir:directory,modules:'operations,traccar,transcription,pusher',sets:[]});
+  assert.equal(parseEnv(edited.env).get('AUTHENTICATION_API_KEY'),apiKey);
+  assert.equal(parseEnv(edited.env).get('CUSTOM_USER_PARAMETER'),'safe-value');
+  assert.equal(parseEnv(edited.env).get('PUSHER_ENABLED'),'true');
+  assert.equal(parseEnv(edited.env).get('NATS_ENABLED')||'','');
+  assert.match(edited.compose,/api-argws-connect-canary:/);
+  assert.doesNotMatch(edited.compose,/service-control|docker\.sock/);
+  assert.throws(()=>build({importDir:directory,modules:'operations,traccar,transcription,unknown',sets:[]}),/desconhecido/);
+});
+
+test('disabled transports remain in full deployment for later selection', () => {
+  const result=build({flavor:'production',sets:[]});
+  for(const name of ['nats','kafka','zookeeper','transcription-service','traccar']){
+    assert.ok(result.compose.includes('  '+name+'-argws-connect-production:'), name);
+  }
+  assert.equal(parseEnv(result.env).get('SQS_ENABLED')||'','');
+  assert.equal(parseEnv(result.env).get('PUSHER_ENABLED')||'','');
 });
 
 test('bloqueia token Traccar igual a chave da API', () => {
