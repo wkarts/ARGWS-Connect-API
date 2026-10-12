@@ -397,7 +397,20 @@ export class ManagerOptionalServicesService {
       }
 
       if (input.enabled && row?.pendingDisable) {
+        if (this.pendingAtBoot.has(id)) {
+          if (containerService(id)) {
+            const actual = await serviceControlClient.status(id);
+            if (!actual.active || !actual.healthy) {
+              const started = await serviceControlClient.transition(id, 'start');
+              if (!started.active || !started.healthy) {
+                throw new OptionalServicesError('Serviço não ficou saudável ao cancelar o agendamento.', 503);
+              }
+            }
+          }
+          await this.applyTransport(id, true);
+        }
         await this.persist(id, row, true, false);
+        this.pendingAtBoot.delete(id);
         return (await this.listing()).find((item) => item.id === id)!;
       }
 
@@ -435,9 +448,14 @@ export class ManagerOptionalServicesService {
       if (!desired) {
         try {
           await this.applyTransport(id, false);
+          // A second usage check closes the race with an integration
+          // enabled between the initial query and shutdown admission.
+          if ((await this.usage(id)) > 0) {
+            throw new OptionalServicesError('O recurso voltou a ser utilizado durante o desligamento.', 409);
+          }
         } catch {
           await this.applyTransport(id, prior).catch(() => undefined);
-          throw new OptionalServicesError('Há trabalhos em andamento; não foi possível desligar com segurança.', 409);
+          throw new OptionalServicesError('Há vínculos ou trabalhos em andamento; desligamento cancelado.', 409);
         }
       }
       try {
