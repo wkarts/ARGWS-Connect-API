@@ -866,6 +866,41 @@ pub struct GuiSummary {
     pub generated_secrets: Vec<String>,
 }
 
+/// Identifies a local deployment without exposing its credentials or contacting
+/// any server. The GUI may populate its checkboxes from these verified flags.
+#[derive(Clone, Debug)]
+pub struct GuiInstallation {
+    pub flavor: String,
+    pub project: String,
+    pub modules: Vec<String>,
+    pub database_provider: String,
+    pub public_url: String,
+    pub reused_secrets: usize,
+}
+
+pub fn gui_inspect(directory: impl AsRef<Path>) -> Result<GuiInstallation, String> {
+    let directory = directory.as_ref();
+    imported_compose_file(directory)?;
+    let text = fs::read_to_string(directory.join(".env"))
+        .map_err(|error| format!("Nao foi possivel ler .env: {error}"))?;
+    let vars = parse_env(&text);
+    let flavor = detect_flavor(&text)
+        .ok_or("Tipo de instalacao desconhecido. Escolha flavor manualmente.")?;
+    let selection = [
+        vars.get("COMPOSE_PROFILES"),
+        if vars.get("PUSHER_ENABLED") == "true" { "pusher".into() } else { String::new() },
+        if vars.get("SQS_ENABLED") == "true" { "sqs".into() } else { String::new() },
+    ].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(",");
+    Ok(GuiInstallation {
+        flavor: flavor.to_string(),
+        project: vars.get("COMPOSE_PROJECT_NAME"),
+        modules: parse_modules(Some(&selection))?,
+        database_provider: { let x = vars.get("DATABASE_PROVIDER"); if x.is_empty() { "postgresql".to_string() } else { x } },
+        public_url: vars.get("SERVER_URL"),
+        reused_secrets: SECRET_KEYS.iter().filter(|key| !is_placeholder(&vars.get(key))).count(),
+    })
+}
+
 /// Prepare a stack through the same validated core used by the CLI, without
 /// invoking a shell or requiring Node.js on the operator's machine.
 pub fn gui_generate(request: GuiGenerateRequest) -> Result<GuiSummary, String> {
@@ -876,7 +911,7 @@ pub fn gui_generate(request: GuiGenerateRequest) -> Result<GuiSummary, String> {
     };
     let options = Options {
         command: "generate".to_string(),
-        flavor: Some(request.flavor),
+        flavor: (!request.flavor.is_empty()).then_some(request.flavor),
         modules: Some(modules),
         output: Some(request.output.to_string_lossy().into_owned()),
         directory: None,
@@ -934,6 +969,24 @@ fn run(options: Options) -> Result<(), String> {
             Ok(())
         }
         "validate" => validate_directory(&options),
+        "inspect" => {
+            let directory = options.import_dir.as_deref()
+                .or(options.directory.as_deref())
+                .ok_or("inspect exige --import-dir ou --directory")?;
+            let result = gui_inspect(directory)?;
+            if options.json {
+                println!("{{\"flavor\":{},\"project\":{},\"databaseProvider\":{},\"modules\":{},\"reusedSecrets\":{},\"requiresSSH\":false}}",
+                    json_quote(&result.flavor), json_quote(&result.project),
+                    json_quote(&result.database_provider), json_array(&result.modules),
+                    result.reused_secrets);
+            } else {
+                println!("Instalacao: {} / {}", result.flavor,result.project);
+                println!("Banco: {} | Modulos: {}",result.database_provider,result.modules.join(", "));
+                println!("Credenciais existentes reutilizaveis: {}",result.reused_secrets);
+                println!("Arquivos: compose.yaml e .env | SSH: nao");
+            }
+            Ok(())
+        },
         "plan" | "generate" => {
             let result = build(&options)?;
             if options.command == "generate" {
