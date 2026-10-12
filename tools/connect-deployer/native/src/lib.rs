@@ -904,6 +904,25 @@ mod tests {
     }
 
     #[test]
+    fn bundled_controller_needs_only_compose_env_and_the_initial_stack_path() {
+        let options = Options {
+            flavor: Some("develop".to_string()),
+            modules: Some("operations,control".to_string()),
+            sets: vec!["SERVICE_CONTROL_STACK_HOST_PATH=/srv/connect-stack".to_string()],
+            ..Options::default()
+        };
+        let result = build(&options).unwrap();
+        let values = parse_env(&result.env);
+        assert_eq!(values.get("COMPOSE_PROFILES"), "operations,mysql,control");
+        assert_eq!(values.get("MYSQL_SERVICE_ENABLED"), "true");
+        assert_eq!(values.get("SERVICE_CONTROL_STACK_HOST_PATH"), "/srv/connect-stack");
+        assert!(values.get("SERVICE_CONTROL_TOKEN").len() >= 32);
+        assert!(result.compose.contains("service-control-argws-connect-develop:"));
+        assert!(!result.compose.contains("systemctl"));
+        assert!(result.compose.contains("/var/run/docker.sock:/var/run/docker.sock"));
+    }
+
+    #[test]
     fn production_speech_is_opt_in() {
         let result = build(&Options { flavor: Some("production".to_string()), ..Options::default() }).unwrap();
         let values = parse_env(&result.env);
