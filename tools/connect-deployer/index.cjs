@@ -228,6 +228,28 @@ function composeProfiles(modules) {
   return MODULE_ORDER.filter((module) => profiles.has(module)).join(',');
 }
 
+// New stacks are configured by Manager; installed --from-env stacks retain
+// all historical keys and explicit --set flags without rewriting their state.
+function compactManagerBootstrapEnv(env, options) {
+  if (options.fromEnv) return env;
+  const keys = new Set([
+    'PUSHER_ENABLED', 'SQS_ENABLED', 'NATS_ENABLED', 'KAFKA_ENABLED',
+    'TRACCAR_ENABLED', 'TRACCAR_MODE', 'TRANSCRIPTION_ENABLED',
+    'SPEECH_ENABLED', 'DICTATION_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION',
+    'MYSQL_SERVICE_ENABLED', 'SERVICE_CONTROL_URL', 'SERVICE_CONTROL_IMAGE',
+    'SERVICE_CONTROL_STACK_HOST_PATH', 'SERVICE_CONTROL_TOKEN',
+  ]);
+  const explicit = new Set((options.sets || []).map((value) => value.split('=', 1)[0]));
+  const profiles = parseModules(options.modules === undefined ? parseEnv(env).get('COMPOSE_PROFILES') : options.modules);
+  return env.split('\n').filter((line) => {
+    const match = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
+    if (!match || !keys.has(match[1]) || explicit.has(match[1])) return true;
+    const [_, key, value] = match;
+    if (key.startsWith('SERVICE_CONTROL_')) return profiles.includes('control');
+    return value !== 'false' && value !== 'disabled';
+  }).join('\n');
+}
+
 function loadBase(options) {
   const flavor = options.flavor || 'develop';
   const selected = FLAVORS[flavor];
@@ -284,6 +306,14 @@ function build(options) {
     updates.SERVICE_CONTROL_STACK_HOST_PATH = path.resolve(options.output);
   }
 
+  if (!options.fromEnv) {
+    for (const key of ['TRACCAR_ADMIN_PASSWORD', 'TRACCAR_DATABASE_PASSWORD']) {
+      if (isPlaceholder(envValue(values, key))) {
+        values.set(key, secret());
+        generated.add(key);
+      }
+    }
+  }
   if (modules.includes('operations')) {
     if (isPlaceholder(envValue(values, 'OPERATIONS_INTERNAL_TOKEN'))) {
       values.set('OPERATIONS_INTERNAL_TOKEN', secret());
@@ -339,7 +369,7 @@ function build(options) {
   const retiredSpeechKeys = new Set(["SPEECH_WORKER_MODE", "SPEECH_WORKER_CONCURRENCY", "TRANSCRIPTION_WORKER_CONCURRENCY", "SPEECH_TRANSCRIPTION_REPLICAS", "SPEECH_DICTATION_REPLICAS", "DICTATION_WORKER_CONCURRENCY", "ARGWS_CONNECT_TRANSCRIPTION_WORKER_IMAGE", "SPEECH_WORKER_MEMORY", "SPEECH_WORKER_CPUS", "TRANSCRIPTION_WORKER_MEMORY", "TRANSCRIPTION_WORKER_CPUS", "TRANSCRIPTION_WORKER_TMPFS_SIZE", "SPEECH_SYNC_MODEL_CACHE", "TRANSCRIPTION_MODEL_STORAGE_PREFIX", "TRANSCRIPTION_MODEL_CACHE_DIR"]);
   for (const key of retiredSpeechKeys) values.delete(key);
   const cleanBaseEnv = base.env.split('\n').filter((line) => !retiredSpeechKeys.has(line.trim().split('=', 1)[0])).join('\n');
-  const finalEnv = setEnv(cleanBaseEnv, Object.fromEntries(values));
+  const finalEnv = compactManagerBootstrapEnv(setEnv(cleanBaseEnv, Object.fromEntries(values)), options);
   // The Deployer always emits compose.yaml even when its source flavor uses
   // docker-compose.yml. The private controller must inspect the generated
   // filename, never assume the source repository filename is deployed.
