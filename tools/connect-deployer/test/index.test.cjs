@@ -99,7 +99,7 @@ test('new deployments are compact and Manager-first, imported settings stay inta
     assert.equal(env.has(key), false, key);
   }
   assert.equal(env.get('DATABASE_PROVIDER'), 'postgresql');
-  assert.equal(env.get('TRACCAR_DATABASE_MODE'), 'shared');
+  assert.equal(env.has('TRACCAR_DATABASE_MODE'), false, 'legacy dedicated mode is implicit');
   assert.ok(env.get('TRACCAR_ADMIN_PASSWORD').length >= 32);
   assert.ok(env.get('TRACCAR_DATABASE_PASSWORD').length >= 32);
   const manual = parseEnv(build({ flavor: 'production', sets: ['SQS_ENABLED=false'] }).env);
