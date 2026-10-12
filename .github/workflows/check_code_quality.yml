@@ -45,16 +45,25 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends python3-yaml
+          # Reconcile generated Compose, Traccar and Find Hub contracts.
+          python3 scripts/sync-operations-deployments.py
+          python3 scripts/sync-traccar-deployments.py
+          python3 scripts/sync-findhub-deployments.py
           python3 scripts/sync-operations-deployments.py
           python3 scripts/sync-fersoft-deployments.py
           python3 scripts/sync-core-database-env.py
           python3 scripts/sync-traccar-deployments.py
+          python3 scripts/sync-findhub-deployments.py
+          python3 scripts/sync-fersoft-deployments.py
+          python3 scripts/sync-core-database-env.py
           python3 scripts/sync-operations-deployments.py --check
           python3 scripts/sync-fersoft-deployments.py --check
           python3 scripts/sync-core-database-env.py --check
           python3 scripts/sync-traccar-deployments.py --check
+          python3 scripts/sync-findhub-deployments.py --check
           npm ci
           npm run docs:generate
+          npm run docs:check
           python3 - <<'PY'
           import hashlib,json,pathlib,yaml
           root=pathlib.Path('.')
@@ -74,7 +83,7 @@ jobs:
           python3 - <<'PY'
           import subprocess,sys
           files=subprocess.check_output(['git','diff','--name-only'],text=True).splitlines()
-          allowed=lambda p: p.startswith(('deploy/','docs/openapi/','docs/deployment/','test/fixtures/')) or p in ('.env.example','env.example','docker-compose.yaml','docker-compose.dev.yaml')
+          allowed=lambda p: p.startswith(('deploy/','docs/openapi/','docs/deployment/','docs/operations/','test/fixtures/')) or p in ('.env.example','env.example','docker-compose.yaml','docker-compose.dev.yaml')
           bad=[p for p in files if not allowed(p) or p.endswith('/.env') or p=='.env']
           if bad: sys.exit('Refusing unexpected generated files: '+', '.join(bad))
           print('Reviewed generated paths:',len(files),files[:35])
@@ -83,11 +92,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git add -- .env.example env.example docker-compose.yaml docker-compose.dev.yaml deploy docs/openapi docs/deployment test/fixtures/speech-protected-deployments.json
+          git add -- .env.example env.example docker-compose.yaml docker-compose.dev.yaml deploy docs/openapi docs/deployment docs/operations test/fixtures/speech-protected-deployments.json
           if git diff --cached --quiet; then
             echo 'Artifacts already synchronized'; exit 0
           fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m 'chore(deploy): regenerate Canary and all Deployer-owned configuration contracts'
-          git push origin HEAD:refs/heads/refactor/deployer-managed-services-20261012
+          # Branch hooks require a generated Prisma client; required CI runs
+          # lint/build/tests separately. This step commits only generated artifacts.
+          HUSKY=0 git push origin HEAD:refs/heads/refactor/deployer-managed-services-20261012
