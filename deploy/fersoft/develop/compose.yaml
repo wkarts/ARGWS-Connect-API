@@ -733,23 +733,39 @@ services:
     - /bin/sh
     - -ec
     command:
-    - "node - <<'NODE'\n  'use strict';\n  // Internal-only one-time bootstrap. Never resets users or changes existing passwords.\n\
-      \  const root = process.env.TRACCAR_INTERNAL_URL || 'http://traccar:8082';\n  const email = process.env.TRACCAR_ADMIN_EMAIL;\n\
-      \  const password = process.env.TRACCAR_ADMIN_PASSWORD;\n  async function main() {\n    if (!email || !password || password.length\
-      \ < 32) throw new Error('Segredos Traccar nao preparados.');\n    let cookie = '';\n    async function request(path,\
-      \ method='GET', data, form=false) {\n      const response = await fetch(root+path, { method, redirect:'error', signal:AbortSignal.timeout(15000),\n\
-      \        headers:{ ...(cookie?{Cookie:cookie}:{}), ...(data?{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'}:{})\
-      \ },\n        body:data ? form ? new URLSearchParams(data).toString() : JSON.stringify(data) : undefined });\n     \
-      \ if(!response.ok) throw new Error('Traccar bootstrap recusado (HTTP '+response.status+').');\n      const set = response.headers.getSetCookie().map(x=>x.split(';')[0]).find(x=>x.startsWith('JSESSIONID='));\
-      \ if(set) cookie=set;\n      return response.status===204?null:response.json();\n    }\n    let server;\n    for(let\
-      \ n=0;n<40;n++) {try {server=await request('/api/server');break;}catch {if(n===39)throw new Error('Traccar indisponivel\
-      \ no bootstrap.');await new Promise(r=>setTimeout(r,3000));}}\n    if(server.newServer===true) await request('/api/users','POST',{name:'Connect\
-      \ internal service',email,password});\n    await request('/api/session','POST',{email,password},true);\n    server=await\
-      \ request('/api/server');\n    if(server.registration) await request('/api/server','PUT',{...server,registration:false});\n\
-      \    console.log('Traccar interno validado. Registro publico desabilitado; credenciais existentes preservadas.');\n\
-      \  }\n  main().catch(()=>{console.error('Falha ao preparar Traccar. Verifique os segredos sem apagar usuarios/volumes.\
-      \ A API principal nao depende deste bootstrap.');process.exitCode=1;});\nNODE\ntouch /tmp/traccar-bootstrap-ready\n\
-      exec tail -f /dev/null\n"
+    - "node - <<'NODE'\n  'use strict';\n  // Internal-only bootstrap. Reuses existing administrators; never resets a\n  //\
+      \ password, changes existing users, or enables public registration.\n  const root = process.env.TRACCAR_INTERNAL_URL\
+      \ || 'http://traccar:8082';\n  const email = process.env.TRACCAR_ADMIN_EMAIL;\n  const password = process.env.TRACCAR_ADMIN_PASSWORD;\n\
+      \n  async function main() {\n    if (!email || !password || password.length < 32) {\n      throw new Error('Traccar\
+      \ requires provisioned independent administrator credentials.');\n    }\n    let cookie = '';\n\n    async function\
+      \ request(path, method = 'GET', data, form = false) {\n      const response = await fetch(root + path, {\n        method,\n\
+      \        redirect: 'error',\n        signal: AbortSignal.timeout(15000),\n        headers: {\n          ...(cookie ?\
+      \ { Cookie: cookie } : {}),\n          ...(data ? { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json'\
+      \ } : {}),\n        },\n        body: data ? (form ? new URLSearchParams(data).toString() : JSON.stringify(data)) :\
+      \ undefined,\n      });\n      const setCookies = typeof response.headers.getSetCookie === 'function'\n        ? response.headers.getSetCookie()\n\
+      \        : [response.headers.get('set-cookie') || ''];\n      const session = setCookies\n        .map((entry) => entry.split(';')[0])\n\
+      \        .find((entry) => entry.startsWith('JSESSIONID='));\n      if (session) cookie = session;\n      if (!response.ok)\
+      \ {\n        const error = new Error('Traccar bootstrap rejected HTTP ' + response.status);\n        error.status =\
+      \ response.status;\n        throw error;\n      }\n      return response.status === 204 ? null : response.json();\n\
+      \    }\n\n    async function serverInformation() {\n      // Anonymous /api/server is available on the initial onboarding\
+      \ path.\n      // An installed Traccar may require a valid session for the same endpoint.\n      return request('/api/server');\n\
+      \    }\n\n    let authenticated = false;\n    let initialStatus = 0;\n    for (let n = 0; n < 40; n++) {\n      try\
+      \ {\n        await request('/api/session', 'POST', { email, password }, true);\n        authenticated = true;\n    \
+      \    break;\n      } catch (error) {\n        initialStatus = error.status || 0;\n        if ([400, 401, 403].includes(initialStatus))\
+      \ break;\n        if (n === 39) throw new Error('Traccar is unavailable after the bounded initialization retry.');\n\
+      \        await new Promise((resolve) => setTimeout(resolve, 3000));\n      }\n    }\n\n    if (!authenticated) {\n \
+      \     let state;\n      try {\n        state = await serverInformation();\n      } catch {\n        throw new Error('Traccar\
+      \ refused existing administrator credentials; preserve users and data.');\n      }\n      if (state?.newServer !== true)\
+      \ {\n        throw new Error('Traccar already initialized with different credentials; no user was modified.');\n   \
+      \   }\n      // Only the documented first-run state authorizes creating the initial user.\n      await request('/api/users',\
+      \ 'POST', { name: 'Connect internal service', email, password });\n      cookie = '';\n      await request('/api/session',\
+      \ 'POST', { email, password }, true);\n    }\n\n    const server = await serverInformation();\n    if (server?.newServer\
+      \ === true) {\n      throw new Error('Traccar did not complete its initial account registration.');\n    }\n    if (server?.registration)\
+      \ {\n      await request('/api/server', 'PUT', { ...server, registration: false });\n    }\n    console.log('Traccar\
+      \ interno validado. Administrador autenticado, sem modificar usuários ou credenciais existentes.');\n  }\n\n  main().catch((error)\
+      \ => {\n    // No passwords or cookies in logs, but retain the failure category.\n    console.error('Traccar bootstrap\
+      \ failed:', error instanceof Error ? error.message : 'unknown error');\n    process.exitCode = 1;\n  });\nNODE\ntouch\
+      \ /tmp/traccar-bootstrap-ready\nexec tail -f /dev/null\n"
     environment:
       TRACCAR_INTERNAL_URL: http://traccar:8082
       TRACCAR_ADMIN_EMAIL: ${TRACCAR_ADMIN_EMAIL:-connect-admin@localhost.invalid}
