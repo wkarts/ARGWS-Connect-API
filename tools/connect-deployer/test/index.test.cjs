@@ -128,10 +128,27 @@ test('offline import identifies environment and reuses secrets without SSH or Do
   assert.equal(parseEnv(edited.env).get('AUTHENTICATION_API_KEY'),apiKey);
   assert.equal(parseEnv(edited.env).get('CUSTOM_USER_PARAMETER'),'safe-value');
   assert.equal(parseEnv(edited.env).get('PUSHER_ENABLED'),'true');
-  assert.equal(parseEnv(edited.env).get('NATS_ENABLED')||'','');
+  assert.equal(parseEnv(edited.env).get('NATS_ENABLED'),'false', 'preserve the imported disabled broker flag');
   assert.match(edited.compose,/api-argws-connect-canary:/);
   assert.doesNotMatch(edited.compose,/service-control|docker\.sock/);
   assert.throws(()=>build({importDir:directory,modules:'operations,traccar,transcription,unknown',sets:[]}),/desconhecido/);
+});
+
+test('Deployer respects dedicated Traccar DB selection while leaving shared mode separate', () => {
+  const shared = parseEnv(build({ flavor:'production', modules:'operations,traccar', sets:[] }).env);
+  const dedicated = parseEnv(build({
+    flavor:'production', modules:'operations,traccar', sets:['TRACCAR_DATABASE_MODE=dedicated'],
+  }).env);
+  assert.equal(shared.get('TRACCAR_DATABASE_MODE'),'shared');
+  assert.equal(shared.get('TRACCAR_DATABASE_HOST'),'postgres-argws-connect-production');
+  assert.equal(shared.get('TRACCAR_LEGACY_DB_PROFILE'),'traccar-dedicated');
+  assert.equal(dedicated.get('TRACCAR_DATABASE_MODE'),'dedicated');
+  assert.equal(dedicated.get('TRACCAR_DATABASE_HOST'),'traccar-postgres-argws-connect-production');
+  assert.equal(dedicated.get('TRACCAR_LEGACY_DB_PROFILE'),'traccar');
+  const disabled = parseEnv(build({ flavor:'production',modules:'operations',sets:[] }).env);
+  assert.equal(disabled.get('TRACCAR_ENABLED'),'false');
+  assert.equal(disabled.get('SPEECH_ENABLED'),'false');
+  assert.equal(disabled.get('COMPOSE_PROFILES'),'operations');
 });
 
 test('disabled transports remain in full deployment for later selection', () => {
