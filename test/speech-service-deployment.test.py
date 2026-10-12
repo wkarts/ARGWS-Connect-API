@@ -17,7 +17,7 @@ class SpeechDeploymentTests(unittest.TestCase):
   self.assertEqual(set(pkg['dependencies']),{'amqplib','minio'})
   self.assertFalse(any('onnxruntime' in k or 'transformers' in k or 'cuda' in k.lower() for k in lock['packages']))
   self.assertNotIn("require('./worker')",(runtime/'src/service.js').read_text())
- def test_all_ten_bases_contain_exactly_one_private_optional_service(self):
+ def test_all_eleven_bases_contain_exactly_one_private_optional_service(self):
   paths=[ROOT/'docker-compose.yaml',ROOT/'docker-compose.dev.yaml']+list((ROOT/'deploy').rglob('*.yaml'))+list((ROOT/'deploy').rglob('*.yml'))
   checked=[]
   for p in paths:
@@ -41,7 +41,8 @@ class SpeechDeploymentTests(unittest.TestCase):
     if other != name:self.assertNotIn(name,value.get('depends_on',{}),(p,other))
    api=next(v for k,v in services.items() if k=='api' or k.startswith('api-'))
    self.assertEqual(api['environment']['SPEECH_ENGINE'],service['environment']['SPEECH_ENGINE'])
-  self.assertEqual(len(checked),10,checked)
+  self.assertEqual(len(checked),11,checked)
+  self.assertIn('deploy/canary/compose.yaml',checked)
   self.assertIn('deploy/fersoft/develop/compose.yaml',checked)
   self.assertIn('deploy/fersoft/production/compose.yaml',checked)
  def test_every_env_example_is_explicitly_opt_in_and_contains_no_worker_keys(self):
