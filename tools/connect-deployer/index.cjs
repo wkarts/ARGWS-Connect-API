@@ -421,9 +421,9 @@ function build(options) {
   if (!base.imported && modules.includes('traccar')) {
     const dbMode = envValue(values, 'TRACCAR_DATABASE_MODE') || 'shared';
     if (!['shared', 'dedicated'].includes(dbMode)) fail('TRACCAR_DATABASE_MODE deve ser shared ou dedicated');
-    const project = envValue(values, 'COMPOSE_PROJECT_NAME');
-    const primaryHost = base.flavor === 'canonical' ? 'postgres-argws-connect-canonical' : 'postgres-' + project;
-    const legacyHost = base.flavor === 'canonical' ? 'traccar-postgres-argws-connect-canonical' : 'traccar-postgres-' + project;
+    const primaryHost = base.compose.match(/^  (postgres(?:-[a-z0-9_-]+)?):\s*$/m)?.[1];
+    const legacyHost = base.compose.match(/^  (traccar-postgres(?:-[a-z0-9_-]+)?):\s*$/m)?.[1];
+    if (!primaryHost || !legacyHost) fail('Compose sem PostgreSQL principal ou banco legado Traccar');
     const expectedHost = dbMode === 'shared' ? primaryHost : legacyHost;
     const existingHost = envValue(values, 'TRACCAR_DATABASE_HOST');
     if (!options.sets?.some((entry) => entry.startsWith('TRACCAR_DATABASE_HOST=')) &&
