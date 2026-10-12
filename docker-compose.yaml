@@ -203,7 +203,6 @@ services:
     pids_limit: 64
     environment:
       SERVICE_CONTROL_PROJECT: ${COMPOSE_PROJECT_NAME:-argws-connect-api}
-      SERVICE_CONTROL_TRACCAR_DATABASE_MODE: ${TRACCAR_DATABASE_MODE:-dedicated}
       SERVICE_CONTROL_STACK_HOST_PATH: ${SERVICE_CONTROL_STACK_HOST_PATH:-}
       SERVICE_CONTROL_COMPOSE_DIR: ${SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}
       SERVICE_CONTROL_COMPOSE_FILE: docker-compose.yaml
@@ -526,12 +525,12 @@ services:
     cpu_shares: 384
     stop_grace_period: 90s
     depends_on:
-      traccar-db-prepare:
-        condition: service_completed_successfully
+      traccar-postgres:
+        condition: service_healthy
     environment:
       CONFIG_USE_ENVIRONMENT_VARIABLES: "true"
       DATABASE_DRIVER: org.postgresql.Driver
-      DATABASE_URL: jdbc:postgresql://${TRACCAR_DATABASE_HOST:-traccar-postgres}:5432/traccar
+      DATABASE_URL: jdbc:postgresql://traccar-postgres:5432/traccar
       DATABASE_USER: traccar
       DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
       WEB_PORT: "8082"
@@ -559,7 +558,7 @@ services:
         max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
         max-file: "${DOCKER_LOG_MAX_FILE:-5}"
   traccar-postgres:
-    profiles: ["${TRACCAR_LEGACY_DB_PROFILE:-traccar}"]
+    profiles: [traccar]
     image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
     restart: unless-stopped
     cpu_shares: 512
@@ -826,77 +825,6 @@ services:
       timeout: 3s
       retries: 12
       start_period: 5s
-    networks: [argws-connect-net]
-    logging:
-      driver: json-file
-      options:
-        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
-        max-file: "${DOCKER_LOG_MAX_FILE:-5}"
-  traccar-db-prepare:
-    profiles: [traccar]
-    image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
-    pull_policy: always
-    restart: "no"
-    entrypoint: ["/bin/bash", "-ec"]
-    command:
-      - |
-        set -Eeuo pipefail
-        mode="$$TRACCAR_DATABASE_MODE"
-        : "$$TRACCAR_DATABASE_PASSWORD"
-        if [ "$$mode" = shared ]; then
-          : "$$POSTGRES_PASSWORD"
-          export PGPASSWORD="$$POSTGRES_PASSWORD"
-          ready=false
-          for attempt in $$(seq 1 60); do
-            if psql --no-password -X -qAt -h "$$PRIMARY_POSTGRES_HOST" -U "$$POSTGRES_USERNAME" -d postgres -c 'SELECT 1' 2>/dev/null | grep -qx 1; then
-              ready=true
-              break
-            fi
-            sleep 2
-          done
-          if [ "$$ready" != true ]; then
-            echo 'PostgreSQL principal indisponivel; Traccar nao iniciado.' >&2
-            exit 31
-          fi
-          psql --no-password -X -q -v ON_ERROR_STOP=1 -v role_password="$$TRACCAR_DATABASE_PASSWORD" -h "$$PRIMARY_POSTGRES_HOST" -U "$$POSTGRES_USERNAME" -d postgres <<'SQL'
-        SELECT format('CREATE ROLE traccar LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', :'role_password')
-        WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'traccar') \gexec
-        SELECT 'CREATE DATABASE traccar OWNER traccar'
-        WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'traccar') \gexec
-        -- An existing Traccar role belongs to its owner: do not change its
-        -- password or privileges automatically. Verify connectivity below.
-        SQL
-          unset PGPASSWORD
-          PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -X -qAt -h "$$PRIMARY_POSTGRES_HOST" -U traccar -d traccar -c 'SELECT 1' | grep -qx 1
-        elif [ "$$mode" = dedicated ]; then
-          ready=false
-          for attempt in $$(seq 1 90); do
-            if PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -X -qAt -h "$$LEGACY_POSTGRES_HOST" -U traccar -d traccar -c 'SELECT 1' 2>/dev/null | grep -qx 1; then
-              ready=true
-              break
-            fi
-            sleep 2
-          done
-          if [ "$$ready" != true ]; then
-            echo 'Banco Traccar legado indisponivel; volume e dados preservados.' >&2
-            exit 32
-          fi
-        else
-          echo 'TRACCAR_DATABASE_MODE invalido: use shared ou dedicated.' >&2
-          exit 33
-        fi
-        echo 'Banco Traccar verificado.'
-    environment:
-      TRACCAR_DATABASE_MODE: ${TRACCAR_DATABASE_MODE:-dedicated}
-      TRACCAR_DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
-      POSTGRES_USERNAME: ${POSTGRES_USERNAME:-argws_connect}
-      PRIMARY_POSTGRES_HOST: postgres
-      LEGACY_POSTGRES_HOST: traccar-postgres
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    tmpfs: ["/tmp"]
     networks: [argws-connect-net]
     logging:
       driver: json-file

@@ -1,13 +1,13 @@
 {
-  "docker-compose.yaml": "30cffa3c4030ad572143d36023d8841211fca74b1d5aa55aeb3f54d87711e1ed",
-  "docker-compose.dev.yaml": "51672f13923340f45aacba750a263325c8fe468147194a876079206d2dccbb17",
-  "deploy/develop/compose.yaml": "b67d55f1bac96283de91511401dc0edb2898c5ced75e3acb513f31a672718348",
+  "docker-compose.yaml": "a83b022dc2cbf66e34330e036bff7347ab6d948d702f282f5030444a0db7c28b",
+  "docker-compose.dev.yaml": "4a45cd01f138ff49f07d5dfb90ac641611aa16a8d6f3b1474d080a91d05dd9d6",
+  "deploy/develop/compose.yaml": "11a40a8e38beaf298822e6400b0cdba376e499fdaf43645647e3b19ed607154d",
   "deploy/speech/host-budget.compose.yaml": "d40321d6f574fa42ef2d6c250c5c63bb0040f9aa047758ca2a9131a44da15be4",
-  "deploy/homologation/compose.yaml": "61654f40aeedf1454572ef87869a5f198c08a3f4ea28e233646a743bccd9ef54",
-  "deploy/dockge/compose.yaml": "193d3604b94828a1ba4173b3825f02413501c3a4f974b673f629a3232df77f11",
-  "deploy/cloudpanel/docker-compose.yml": "d773b9fb4ba597ca6372ad2b193ee6a03d2816883388818e9ce548e36182ebdb",
-  "deploy/canonical/compose.yaml": "4d56a170392ee3e0ea0140cb324e574d3c1d7737439812846fc2988fa8933aeb",
-  "deploy/production/compose.yaml": "3f59be791b633ec115be9f90fbede4a8d78465cbee47b96427668c0909c41cac",
-  "deploy/fersoft/develop/compose.yaml": "8dc4a42839207be5c938791550a2ba1f373204a70bf716c62cb7eaccd15dec52",
-  "deploy/fersoft/production/compose.yaml": "816cc9c345288edf375f95170b4c79aba50749fd1b1946048fc204c931eb14bf"
+  "deploy/homologation/compose.yaml": "d0126d1856144b63693f0d6936813759ae143a7906b4c00fd19e54c4913a8c6c",
+  "deploy/dockge/compose.yaml": "a5ba222a49a8e41a933400fb78e37f1fa963bbdd3be76163d168d24f2b2bca81",
+  "deploy/cloudpanel/docker-compose.yml": "0ca33f1bb90971b5a70b6062b8b4a8694ea61650b0caeb686d86426aaa0ee0ff",
+  "deploy/canonical/compose.yaml": "6547e4f158cabc71a87d3875456eb656f83334c685f3fe1f28c34995db8790a1",
+  "deploy/production/compose.yaml": "ffdf9bf6c4201db3bbacb1bcab1553e90a88d006740a92edb91e5d0ec1ab5a91",
+  "deploy/fersoft/develop/compose.yaml": "6337389966a0d8f95a4a826d035ad8b5ec757c37bb558e2d1869b1527a850b0b",
+  "deploy/fersoft/production/compose.yaml": "c2ecc2e429a21d6037e53e7905391b8aa891b904c5d0e9ddd681a1bfa4581ef8"
 }
