@@ -74,6 +74,14 @@ test('imported speech flags remain unchanged while old replica counts are reconc
   assert.equal(withoutBucket.get('SPEECH_S3_BUCKET_NAME'), '', 'old installs derive the private bucket at runtime');
 });
 
+test('legacy speech flags are retained only when the operator explicitly sets them', () => {
+  const options = { flavor: 'develop', modules: 'transcription', sets: ['SPEECH_TRANSCRIPTION_REPLICAS=3'] };
+  const explicit = parseEnv(build(options).env);
+  assert.equal(explicit.get('SPEECH_TRANSCRIPTION_REPLICAS'), '3');
+  const clean = parseEnv(build({ flavor: 'develop', modules: 'transcription', sets: [] }).env);
+  assert.equal(clean.has('SPEECH_TRANSCRIPTION_REPLICAS'), false);
+});
+
 test('extended seleciona NATS e Kafka', () => {
   assert.deepEqual(parseModules('extended'), ['nats', 'kafka', 'extended']);
   const result = build({ flavor: 'production', modules: 'extended', sets: [] });
