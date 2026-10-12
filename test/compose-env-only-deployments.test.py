@@ -58,6 +58,9 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
         ):
             self.assertEqual(environment[key], 'false', key)
         self.assertEqual(environment['TRACCAR_MODE'], 'disabled')
+        self.assertEqual(environment['TRACCAR_DATABASE_MODE'], 'shared')
+        self.assertEqual(environment['TRACCAR_DATABASE_HOST'], 'postgres-fersoft-connect-production')
+        self.assertEqual(environment['TRACCAR_LEGACY_DB_PROFILE'], 'traccar-dedicated')
         self.assertEqual(environment['MYSQL_SERVICE_ENABLED'], 'false')
         self.assertEqual(environment['TRACCAR_REPLICAS'], '0')
         self.assertEqual(environment['FINDHUB_MIN_TRACKING_INTERVAL_SECONDS'], '30')
@@ -75,6 +78,7 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
             'mysql-fersoft-connect-production', 'zookeeper-fersoft-connect-production',
             'kafka-fersoft-connect-production', 'traccar-fersoft-connect-production',
             'traccar-postgres-fersoft-connect-production',
+            'traccar-db-prepare-fersoft-connect-production',
             'traccar-bootstrap-fersoft-connect-production', 'volume-init-fersoft-connect-production',
             'mysql-volume-init-fersoft-connect-production',
             'transcription-service-fersoft-connect-production',
@@ -111,6 +115,10 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
             services['operations-fersoft-connect-production']['profiles'], ['operations']
         )
         self.assertEqual(services['mysql-fersoft-connect-production']['profiles'], ['mysql'])
+        self.assertEqual(services['traccar-db-prepare-fersoft-connect-production']['profiles'], ['traccar'])
+        self.assertEqual(services['traccar-postgres-fersoft-connect-production']['profiles'], ['${TRACCAR_LEGACY_DB_PROFILE:-traccar}'])
+        self.assertEqual(services['traccar-fersoft-connect-production']['depends_on']['traccar-db-prepare-fersoft-connect-production']['condition'], 'service_completed_successfully')
+        self.assertIn('${TRACCAR_DATABASE_HOST:-traccar-postgres-fersoft-connect-production}', services['traccar-fersoft-connect-production']['environment']['DATABASE_URL'])
         self.assertNotIn('mysql', environment['COMPOSE_PROFILES'].split(','))
         self.assertNotIn('profiles', services['postgres-fersoft-connect-production'])
         self.assertNotIn('ports', services['docs-fersoft-connect-production'])
