@@ -340,6 +340,7 @@ export type OptionalServiceItem = {
   enabled: boolean
   version: number
   manageable: boolean
+  canSchedule: boolean
   kind: 'container' | 'integration'
   usageCount: number
   pendingDisable: boolean
