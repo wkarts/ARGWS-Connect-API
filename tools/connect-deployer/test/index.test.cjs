@@ -81,7 +81,7 @@ test('extended seleciona NATS e Kafka', () => {
 });
 
 test('runtime controller is a Compose profile and deployer generates only compose.yaml plus .env', () => {
-  const result = build({ flavor: 'develop', modules: 'operations,control', sets: [] });
+  const result = build({ flavor: 'develop', modules: 'operations,control', sets: [], output: '/tmp/connect-service-control' });
   const env = parseEnv(result.env);
   assert.equal(env.get('COMPOSE_PROFILES'), 'operations,mysql,control');
   assert.equal(env.get('MYSQL_SERVICE_ENABLED'), 'true');
