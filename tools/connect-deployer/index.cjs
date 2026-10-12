@@ -342,9 +342,17 @@ function build(options) {
   for (const key of retiredSpeechKeys) values.delete(key);
   const cleanBaseEnv = base.env.split('\n').filter((line) => !retiredSpeechKeys.has(line.trim().split('=', 1)[0])).join('\n');
   const finalEnv = setEnv(cleanBaseEnv, Object.fromEntries(values));
-  const report = validate({ compose: base.compose, env: finalEnv, modules, flavor: base.flavor });
+  // The Deployer always emits compose.yaml even when its source flavor uses
+  // docker-compose.yml. The private controller must inspect the generated
+  // filename, never assume the source repository filename is deployed.
+  const deployedCompose = base.compose.replace(
+    /SERVICE_CONTROL_COMPOSE_FILE:\\s*docker-compose(?:\\.dev)?\\.ya?ml/g,
+    'SERVICE_CONTROL_COMPOSE_FILE: compose.yaml',
+  );
+  const report = validate({ compose: deployedCompose, env: finalEnv, modules, flavor: base.flavor });
   return {
     ...base,
+    compose: deployedCompose,
     modules,
     profiles: composeProfiles(modules),
     env: finalEnv,
