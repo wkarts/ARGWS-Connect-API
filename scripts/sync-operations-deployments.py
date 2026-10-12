@@ -27,6 +27,7 @@ CASES = [
     ('docker-compose.yaml', 'api', 'operations', 'argws-connect-net', 'latest', True),
     ('docker-compose.dev.yaml', 'api', 'operations', 'argws-connect-dev-net', 'develop', False),
     ('deploy/develop/compose.yaml', 'api-argws-connect-develop', 'operations-argws-connect-develop', 'argws-connect-develop-net', 'develop', True),
+    ('deploy/canary/compose.yaml', 'api-argws-connect-canary', 'operations-argws-connect-canary', 'argws-connect-canary-net', 'develop', True),
     ('deploy/production/compose.yaml', 'api-argws-connect-production', 'operations-argws-connect-production', 'argws-connect-production-net', 'latest', True),
     ('deploy/homologation/compose.yaml', 'api', 'operations', 'argws-connect-net', 'develop', True),
     ('deploy/cloudpanel/docker-compose.yml', 'api', 'operations', 'argws-connect-net', 'latest', True),
@@ -36,6 +37,7 @@ COMPOSE_ONLY_CASES = ['deploy/canonical/compose.yaml']
 VOLUME_CASES = [
     ('.', 'docker-compose.yaml'),
     ('deploy/develop', 'compose.yaml'),
+    ('deploy/canary', 'compose.yaml'),
     ('deploy/production', 'compose.yaml'),
     ('deploy/homologation', 'compose.yaml'),
     ('deploy/canonical', 'compose.yaml'),
@@ -46,6 +48,7 @@ MYSQL_CASES = [
     ('docker-compose.yaml', 'api', 'argws-connect-net'),
     ('docker-compose.dev.yaml', 'api', 'argws-connect-dev-net'),
     ('deploy/develop/compose.yaml', 'api-argws-connect-develop', 'argws-connect-develop-net'),
+    ('deploy/canary/compose.yaml', 'api-argws-connect-canary', 'argws-connect-canary-net'),
     ('deploy/production/compose.yaml', 'api-argws-connect-production', 'argws-connect-production-net'),
     ('deploy/canonical/compose.yaml', 'api-argws-connect-canonical', 'argws-connect-canonical-net'),
     ('deploy/homologation/compose.yaml', 'api', 'argws-connect-net'),
@@ -255,7 +258,7 @@ def generate(root):
         source = outputs.get(path, (root / path).read_text())
         outputs[path] = ensure_optional_mysql(source, api, network)
     envs = ['.env.example', 'env.example']
-    directories = ['deploy/develop', 'deploy/production', 'deploy/homologation', 'deploy/cloudpanel', 'deploy/dockge']
+    directories = ['deploy/develop', 'deploy/canary', 'deploy/production', 'deploy/homologation', 'deploy/cloudpanel', 'deploy/dockge']
     for directory in directories:
         envs.append(directory + '/env.example')
         if (root / directory / '.env.example').exists():
