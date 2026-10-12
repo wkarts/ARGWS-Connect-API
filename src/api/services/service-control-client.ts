@@ -6,7 +6,7 @@ export type OptionalServiceAction = 'start' | 'stop';
 
 export type ComponentState = { name: string; state: string; health: string | null };
 export type AgentServiceState = {
-  service: OptionalServiceId;
+  service: string;
   active: boolean;
   healthy: boolean;
   components: ComponentState[];
