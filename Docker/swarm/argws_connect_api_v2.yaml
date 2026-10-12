@@ -161,7 +161,7 @@ services:
     environment:
       CONFIG_USE_ENVIRONMENT_VARIABLES: "true"
       DATABASE_DRIVER: org.postgresql.Driver
-      DATABASE_URL: jdbc:postgresql://traccar-postgres:5432/traccar
+      DATABASE_URL: jdbc:postgresql://${TRACCAR_DATABASE_HOST:-traccar-postgres}:5432/traccar
       DATABASE_USER: traccar
       DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
       WEB_PORT: "8082"

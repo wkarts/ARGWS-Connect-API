@@ -16,6 +16,8 @@ services:
     env_file:
     - .env
     environment:
+      SERVICE_CONTROL_TOKEN: ${SERVICE_CONTROL_TOKEN:-}
+      SERVICE_CONTROL_URL: ${SERVICE_CONTROL_URL:-http://service-control:8787}
       SPEECH_ENGINE: ${SPEECH_ENGINE:-whisper.cpp}
       SPEECH_S3_BUCKET_NAME: ${SPEECH_S3_BUCKET_NAME:-}
       DICTATION_ENABLED: ${DICTATION_ENABLED:-false}
@@ -95,7 +97,6 @@ services:
     volumes:
     - ${ARGWS_CONNECT_INSTANCES_DATA_PATH:-./volumes/instances}:/argws-connect/instances
     - ${SPEECH_MODELS_HOST_PATH:-./models}:/models
-    - ${ARGWS_CONNECT_SERVICE_CONTROL_DATA_PATH:-./volumes/service-control}:/run/connect-service-control:ro
     networks:
     - fersoft-connect-develop-net
     healthcheck:
@@ -108,6 +109,56 @@ services:
       timeout: 5s
       retries: 10
       start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: ${DOCKER_LOG_MAX_FILE:-5}
+  service-control-fersoft-connect-develop:
+    profiles:
+    - control
+    image: ${SERVICE_CONTROL_IMAGE:-ghcr.io/wkarts/argws-connect-service-control:develop}
+    pull_policy: always
+    container_name: service-control-fersoft-connect-develop
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+    - /tmp:size=16m
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    mem_limit: 256m
+    cpus: '0.40'
+    pids_limit: 64
+    environment:
+      SERVICE_CONTROL_PROJECT: ${COMPOSE_PROJECT_NAME:-fersoft-connect-develop}
+      SERVICE_CONTROL_TRACCAR_DATABASE_MODE: ${TRACCAR_DATABASE_MODE:-dedicated}
+      SERVICE_CONTROL_STACK_HOST_PATH: ${SERVICE_CONTROL_STACK_HOST_PATH:-}
+      SERVICE_CONTROL_COMPOSE_DIR: ${SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}
+      SERVICE_CONTROL_COMPOSE_FILE: compose.yaml
+      SERVICE_CONTROL_PORT: '8787'
+      SERVICE_CONTROL_TOKEN: ${SERVICE_CONTROL_TOKEN:-}
+    volumes:
+    - /var/run/docker.sock:/var/run/docker.sock
+    - ${SERVICE_CONTROL_STACK_HOST_PATH:-.}:${SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}:ro
+    expose:
+    - '8787'
+    networks:
+      fersoft-connect-develop-net:
+        aliases:
+        - service-control
+    healthcheck:
+      test:
+      - CMD
+      - node
+      - -e
+      - fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     logging:
       driver: json-file
       options:
@@ -587,12 +638,12 @@ services:
     cpu_shares: 384
     stop_grace_period: 90s
     depends_on:
-      traccar-postgres-fersoft-connect-develop:
-        condition: service_healthy
+      traccar-db-prepare-fersoft-connect-develop:
+        condition: service_completed_successfully
     environment:
       CONFIG_USE_ENVIRONMENT_VARIABLES: 'true'
       DATABASE_DRIVER: org.postgresql.Driver
-      DATABASE_URL: jdbc:postgresql://traccar-postgres-fersoft-connect-develop:5432/traccar
+      DATABASE_URL: jdbc:postgresql://${TRACCAR_DATABASE_HOST:-traccar-postgres-fersoft-connect-develop}:5432/traccar
       DATABASE_USER: traccar
       DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
       WEB_PORT: '8082'
@@ -627,7 +678,7 @@ services:
   traccar-postgres-fersoft-connect-develop:
     container_name: traccar-postgres-fersoft-connect-develop
     profiles:
-    - traccar
+    - ${TRACCAR_LEGACY_DB_PROFILE:-traccar}
     image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
     restart: unless-stopped
     cpu_shares: 512
@@ -770,6 +821,55 @@ services:
       timeout: 3s
       retries: 12
       start_period: 5s
+    networks:
+    - fersoft-connect-develop-net
+    logging:
+      driver: json-file
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: ${DOCKER_LOG_MAX_FILE:-5}
+  traccar-db-prepare-fersoft-connect-develop:
+    container_name: traccar-db-prepare-fersoft-connect-develop
+    profiles:
+    - traccar
+    image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
+    pull_policy: always
+    restart: 'no'
+    entrypoint:
+    - /bin/bash
+    - -ec
+    command:
+    - "set -Eeuo pipefail\nmode=\"$$TRACCAR_DATABASE_MODE\"\n: \"$$TRACCAR_DATABASE_PASSWORD\"\nif [ \"$$mode\" = shared ];\
+      \ then\n  : \"$$POSTGRES_PASSWORD\"\n  export PGPASSWORD=\"$$POSTGRES_PASSWORD\"\n  ready=false\n  for attempt in $$(seq\
+      \ 1 60); do\n    if psql --no-password -X -qAt -h \"$$PRIMARY_POSTGRES_HOST\" -U \"$$POSTGRES_USERNAME\" -d postgres\
+      \ -c 'SELECT 1' 2>/dev/null | grep -qx 1; then\n      ready=true\n      break\n    fi\n    sleep 2\n  done\n  if [ \"\
+      $$ready\" != true ]; then\n    echo 'PostgreSQL principal indisponivel; Traccar nao iniciado.' >&2\n    exit 31\n  fi\n\
+      \  psql --no-password -X -q -v ON_ERROR_STOP=1 -v role_password=\"$$TRACCAR_DATABASE_PASSWORD\" -h \"$$PRIMARY_POSTGRES_HOST\"\
+      \ -U \"$$POSTGRES_USERNAME\" -d postgres <<'SQL'\nSELECT format('CREATE ROLE traccar LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE\
+      \ NOREPLICATION NOBYPASSRLS PASSWORD %L', :'role_password')\nWHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname\
+      \ = 'traccar') \\gexec\nSELECT 'CREATE DATABASE traccar OWNER traccar'\nWHERE NOT EXISTS (SELECT 1 FROM pg_database\
+      \ WHERE datname = 'traccar') \\gexec\n-- An existing Traccar role belongs to its owner: do not change its\n-- password\
+      \ or privileges automatically. Verify connectivity below.\nSQL\n  unset PGPASSWORD\n  PGPASSWORD=\"$$TRACCAR_DATABASE_PASSWORD\"\
+      \ psql --no-password -X -qAt -h \"$$PRIMARY_POSTGRES_HOST\" -U traccar -d traccar -c 'SELECT 1' | grep -qx 1\nelif [\
+      \ \"$$mode\" = dedicated ]; then\n  ready=false\n  for attempt in $$(seq 1 90); do\n    if PGPASSWORD=\"$$TRACCAR_DATABASE_PASSWORD\"\
+      \ psql --no-password -X -qAt -h \"$$LEGACY_POSTGRES_HOST\" -U traccar -d traccar -c 'SELECT 1' 2>/dev/null | grep -qx\
+      \ 1; then\n      ready=true\n      break\n    fi\n    sleep 2\n  done\n  if [ \"$$ready\" != true ]; then\n    echo\
+      \ 'Banco Traccar legado indisponivel; volume e dados preservados.' >&2\n    exit 32\n  fi\nelse\n  echo 'TRACCAR_DATABASE_MODE\
+      \ invalido: use shared ou dedicated.' >&2\n  exit 33\nfi\necho 'Banco Traccar verificado.'\n"
+    environment:
+      TRACCAR_DATABASE_MODE: ${TRACCAR_DATABASE_MODE:-dedicated}
+      TRACCAR_DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_USERNAME: ${POSTGRES_USERNAME:-argws_connect}
+      PRIMARY_POSTGRES_HOST: postgres-fersoft-connect-develop
+      LEGACY_POSTGRES_HOST: traccar-postgres-fersoft-connect-develop
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    tmpfs:
+    - /tmp
     networks:
     - fersoft-connect-develop-net
     logging:

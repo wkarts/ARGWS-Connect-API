@@ -96,9 +96,10 @@ model StorageCleanupPolicy {
 }
 
 model ManagerOptionalServiceSetting {
-  service   String   @id @db.VarChar(32)
-  enabled   Boolean  @default(false)
-  version   Int      @default(1)
+  service        String   @id @db.VarChar(32)
+  enabled        Boolean  @default(false)
+  pendingDisable Boolean  @default(false)
+  version        Int      @default(1)
   createdAt DateTime @default(now()) @db.Timestamp
   updatedAt DateTime @updatedAt @db.Timestamp
 }

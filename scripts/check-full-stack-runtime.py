@@ -24,9 +24,24 @@ def assess(containers, expected):
         state = item.get('State', {})
         status = state.get('Status', 'unknown')
         health = state.get('Health', {}).get('Status', 'not-configured')
+        # One-shot Traccar database preparation is intentionally an exited
+        # container. Compose marks it successful with exit code 0 and only then
+        # starts Traccar (condition: service_completed_successfully). It must
+        # NOT be confused with a crash or an unhealthy long-running service.
+        completed_initializer = (
+            service == 'traccar-db-prepare'
+            or service.startswith('traccar-db-prepare-')
+        ) and (
+            status == 'exited'
+            and state.get('ExitCode') == 0
+            and not state.get('OOMKilled')
+            and not state.get('Restarting')
+        )
         ready = (
-            status == 'running' and state.get('Running') and not state.get('Restarting')
-            and health in ('healthy', 'not-configured'))
+            (status == 'running' and state.get('Running') and not state.get('Restarting')
+             and health in ('healthy', 'not-configured'))
+            or completed_initializer
+        )
         states[service] = {'status': status, 'health': health, 'exitCode': state.get('ExitCode'),
                            'restarts': item.get('RestartCount', 0), 'oomKilled': bool(state.get('OOMKilled')),
                            'ready': bool(ready)}

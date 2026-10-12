@@ -1,12 +1,12 @@
 import http from 'http';
 
-export const OPTIONAL_SERVICE_IDS = ['kafka', 'traccar', 'nats', 'transcription', 'mysql'] as const;
+export const OPTIONAL_SERVICE_IDS = ['kafka', 'traccar', 'nats', 'transcription'] as const;
 export type OptionalServiceId = (typeof OPTIONAL_SERVICE_IDS)[number];
 export type OptionalServiceAction = 'start' | 'stop';
 
 export type ComponentState = { name: string; state: string; health: string | null };
 export type AgentServiceState = {
-  service: OptionalServiceId;
+  service: string;
   active: boolean;
   healthy: boolean;
   components: ComponentState[];
@@ -49,19 +49,22 @@ function validateStatus(data: unknown, id: OptionalServiceId): AgentServiceState
 
 function request(service: OptionalServiceId, action?: OptionalServiceAction): Promise<AgentServiceState> {
   if (!isServiceId(service)) return Promise.reject(new ServiceControlUnavailable());
-  const socketPath = process.env.SERVICE_CONTROL_SOCKET_PATH || '/run/connect-service-control/control.sock';
-  // Unix socket only. No Docker Engine socket, arbitrary hostname or untrusted URL.
-  if (!socketPath.startsWith('/') || socketPath === '/var/run/docker.sock')
+  // Only the fixed private Compose-network service is allowed. Never permit
+  // user-provided URLs, external hosts, Docker socket paths or arbitrary ports.
+  const endpoint = process.env.SERVICE_CONTROL_URL || '';
+  const token = process.env.SERVICE_CONTROL_TOKEN || '';
+  if (endpoint !== 'http://service-control:8787' || token.length < 32 || /CHANGE_ME/i.test(token))
     return Promise.reject(new ServiceControlUnavailable());
   const path = '/v1/services/' + service + (action ? '/' + action : '');
   return new Promise((resolve, reject) => {
     const req = http.request(
       {
-        socketPath,
+        hostname: 'service-control',
+        port: 8787,
         path,
         method: action ? 'POST' : 'GET',
-        timeout: action ? 300_000 : 15_000,
-        headers: { 'Content-Length': '0' },
+        timeout: action ? 900_000 : 15_000,
+        headers: { 'Content-Length': '0', 'X-Control-Token': token },
       },
       (response) => {
         const chunks: Buffer[] = [];

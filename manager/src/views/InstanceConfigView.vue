@@ -26,7 +26,7 @@ const targetHeaders = ref<string[]>([])
 const ignoreText = ref('')
 
 const keys = computed(() => (Object.keys(instanceConfigDefinitions) as InstanceConfigKey[])
-  .filter((key) => !['kafka', 'nats'].includes(key) || featureEnabled(key, false)))
+  .filter((key) => !['kafka', 'nats', 'pusher', 'sqs'].includes(key) || featureEnabled(key, false)))
 const selectedDefinition = computed(() => instanceConfigDefinitions[selected.value])
 const isEvent = computed(() => ['webhook','websocket','rabbitmq','nats','sqs','kafka','pusher'].includes(selected.value))
 const missingRequirement = computed(() => {

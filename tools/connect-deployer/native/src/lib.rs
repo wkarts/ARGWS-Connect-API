@@ -21,7 +21,7 @@ extern "system" {
     ) -> i32;
 }
 
-const MODULE_ORDER: &[&str] = &["operations", "nats", "kafka", "extended", "mysql", "traccar", "transcription"];
+const MODULE_ORDER: &[&str] = &["operations", "mysql", "control", "nats", "kafka", "extended", "traccar", "transcription"];
 const SECRET_KEYS: &[&str] = &[
     "METRICS_PASSWORD",
     "POSTGRES_PASSWORD",
@@ -33,6 +33,7 @@ const SECRET_KEYS: &[&str] = &[
     "MINIO_ROOT_PASSWORD",
     "AUTHENTICATION_API_KEY",
     "OPERATIONS_INTERNAL_TOKEN",
+    "SERVICE_CONTROL_TOKEN",
     "FINDHUB_CREDENTIALS_KEY",
     "TRACCAR_ADMIN_PASSWORD",
     "TRACCAR_DATABASE_PASSWORD",
@@ -48,7 +49,7 @@ Uso:
 
 Opcoes:
   --flavor <nome>              develop, homologation, production, canonical, dockge ou cloudpanel
-  --modules <lista>            operations,nats,kafka,extended,mysql,traccar,transcription
+  --modules <lista>            operations,mysql,control,nats,kafka,extended,traccar,transcription
   --output <diretorio>         destino do compose.yaml e .env
   --directory <diretorio>      stack existente para validar
   --from-env <arquivo>         importa um .env existente sem reordenar variaveis
@@ -382,6 +383,29 @@ fn template(flavor: &str) -> Result<(&'static str, &'static str, &'static str), 
         })
 }
 
+/// Compact only newly generated stacks. An imported .env remains byte-compatible.
+fn compact_manager_bootstrap_env(env_text: String, modules: &[String], options: &Options) -> String {
+    if options.from_env.is_some() {
+        return env_text;
+    }
+    let optional = [
+        "PUSHER_ENABLED", "SQS_ENABLED", "NATS_ENABLED", "KAFKA_ENABLED",
+        "TRACCAR_ENABLED", "TRACCAR_MODE", "TRANSCRIPTION_ENABLED",
+        "SPEECH_ENABLED", "DICTATION_ENABLED", "MANAGER_FEATURE_TRANSCRIPTION",
+        "MYSQL_SERVICE_ENABLED", "SERVICE_CONTROL_URL", "SERVICE_CONTROL_IMAGE",
+        "SERVICE_CONTROL_STACK_HOST_PATH", "SERVICE_CONTROL_TOKEN",
+    ];
+    let explicit: HashSet<&str> = options.sets.iter().filter_map(|value| value.split_once('=').map(|(key, _)| key)).collect();
+    let control = modules.iter().any(|value| value == "control");
+    let filtered = env_text.lines().filter(|line| {
+        let Some((key, value)) = line.split_once('=') else { return true };
+        if !optional.contains(&key) || explicit.contains(key) { return true }
+        if key.starts_with("SERVICE_CONTROL_") { return control }
+        value != "false" && value != "disabled"
+    }).collect::<Vec<_>>().join("\n");
+    if env_text.ends_with('\n') { filtered + "\n" } else { filtered }
+}
+
 fn build(options: &Options) -> Result<BuildResult, String> {
     let flavor = options.flavor.clone().unwrap_or_else(|| "develop".to_string());
     let (channel, compose, template_env) = template(&flavor)?;
@@ -428,6 +452,17 @@ fn build(options: &Options) -> Result<BuildResult, String> {
     if let Some(value) = &options.traccar_admin_email {
         values.set("TRACCAR_ADMIN_EMAIL", value.clone());
     }
+    #[cfg(target_os = "linux")]
+    if modules.iter().any(|item| item == "control") && values.get("SERVICE_CONTROL_STACK_HOST_PATH").is_empty() {
+        if let Some(output) = &options.output {
+            let candidate = Path::new(output);
+            if candidate.is_absolute() {
+                values.set("SERVICE_CONTROL_STACK_HOST_PATH", candidate.to_string_lossy().to_string());
+            } else if let Ok(absolute) = env::current_dir().map(|cwd| cwd.join(candidate)) {
+                values.set("SERVICE_CONTROL_STACK_HOST_PATH", absolute.to_string_lossy().to_string());
+            }
+        }
+    }
 
     shared_secret(&mut values, &["S3_SECRET_KEY", "MINIO_ROOT_PASSWORD"], &mut generated)?;
     shared_secret(&mut values, &["POSTGRES_PASSWORD"], &mut generated)?;
@@ -438,12 +473,24 @@ fn build(options: &Options) -> Result<BuildResult, String> {
         if key == "OPERATIONS_INTERNAL_TOKEN" && !modules.iter().any(|item| item == "operations") {
             continue;
         }
+        if key == "SERVICE_CONTROL_TOKEN" && !modules.iter().any(|item| item == "control") {
+            continue;
+        }
         if key == "TRACCAR_ADMIN_PASSWORD" || key == "TRACCAR_DATABASE_PASSWORD" {
             continue;
         }
         if is_placeholder(&values.get(key)) {
             values.set(key, secret()?);
             mark_generated(&mut generated, key);
+        }
+    }
+
+    if options.from_env.is_none() {
+        for key in ["TRACCAR_ADMIN_PASSWORD", "TRACCAR_DATABASE_PASSWORD"] {
+            if is_placeholder(&values.get(key)) {
+                values.set(key, secret()?);
+                mark_generated(&mut generated, key);
+            }
         }
     }
 
@@ -515,14 +562,20 @@ fn build(options: &Options) -> Result<BuildResult, String> {
     values.entries.retain(|(key, _)| !obsolete.contains(&key.as_str()));
     let mut clean_env = env_text.lines().filter(|line| !obsolete.contains(&line.trim().split('=').next().unwrap_or(""))).collect::<Vec<_>>().join("\n");
     if env_text.ends_with('\n') { clean_env.push('\n'); }
-    let final_env = set_env(&clean_env, &values);
-    validate(compose, &final_env, &modules, &flavor)?;
+    let final_env = compact_manager_bootstrap_env(set_env(&clean_env, &values), &modules, options);
+    // Source CloudPanel templates use docker-compose.yml, while the package
+    // produced by both deployers always contains compose.yaml.
+    let generated_compose = compose
+        .replace("SERVICE_CONTROL_COMPOSE_FILE: docker-compose.yml", "SERVICE_CONTROL_COMPOSE_FILE: compose.yaml")
+        .replace("SERVICE_CONTROL_COMPOSE_FILE: docker-compose.dev.yaml", "SERVICE_CONTROL_COMPOSE_FILE: compose.yaml")
+        .replace("SERVICE_CONTROL_COMPOSE_FILE: docker-compose.yaml", "SERVICE_CONTROL_COMPOSE_FILE: compose.yaml");
+    validate(&generated_compose, &final_env, &modules, &flavor)?;
     Ok(BuildResult {
         flavor,
         channel: channel.to_string(),
         modules,
         profiles,
-        compose: compose.to_string(),
+        compose: generated_compose,
         env: final_env,
         generated_secrets: generated,
         traccar_authentication: if values.get("TRACCAR_TOKEN").is_empty() { "credentials" } else { "token" }.to_string(),
@@ -557,6 +610,9 @@ fn validate(compose: &str, env_text: &str, modules: &[String], flavor: &str) -> 
     ];
     if modules.iter().any(|item| item == "mysql") {
         required.extend(["MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD"]);
+    }
+    if modules.iter().any(|item| item == "control") {
+        required.extend(["SERVICE_CONTROL_TOKEN", "SERVICE_CONTROL_STACK_HOST_PATH"]);
     }
     if modules.iter().any(|item| item == "operations") {
         required.push("OPERATIONS_INTERNAL_TOKEN");
@@ -725,7 +781,7 @@ pub const GUI_FLAVORS: &[&str] = &[
 ];
 
 /// Optional Compose profiles accepted by both deployer frontends.
-pub const GUI_MODULES: &[&str] = &["operations", "nats", "kafka", "extended", "mysql", "traccar", "transcription"];
+pub const GUI_MODULES: &[&str] = &["operations", "mysql", "control", "nats", "kafka", "extended", "traccar", "transcription"];
 
 #[derive(Clone, Debug)]
 pub struct GuiGenerateRequest {
@@ -739,6 +795,7 @@ pub struct GuiGenerateRequest {
     pub server_url: String,
     pub docs_url: String,
     pub project_name: String,
+    pub service_control_stack_host_path: String,
     pub force: bool,
 }
 
@@ -779,7 +836,11 @@ pub fn gui_generate(request: GuiGenerateRequest) -> Result<GuiSummary, String> {
         server_url: (!request.server_url.is_empty()).then_some(request.server_url),
         docs_url: (!request.docs_url.is_empty()).then_some(request.docs_url),
         project_name: (!request.project_name.is_empty()).then_some(request.project_name),
-        sets: Vec::new(),
+        sets: if request.service_control_stack_host_path.is_empty() {
+            Vec::new()
+        } else {
+            vec![format!("SERVICE_CONTROL_STACK_HOST_PATH={}", request.service_control_stack_host_path)]
+        },
         force: request.force,
         json: false,
     };
@@ -878,13 +939,46 @@ mod tests {
     }
 
     #[test]
+    fn bundled_controller_needs_only_compose_env_and_the_initial_stack_path() {
+        let options = Options {
+            flavor: Some("develop".to_string()),
+            modules: Some("operations,control".to_string()),
+            sets: vec!["SERVICE_CONTROL_STACK_HOST_PATH=/srv/connect-stack".to_string()],
+            ..Options::default()
+        };
+        let result = build(&options).unwrap();
+        let values = parse_env(&result.env);
+        assert_eq!(values.get("COMPOSE_PROFILES"), "operations,control");
+        assert_eq!(values.get("MYSQL_SERVICE_ENABLED"), "");
+        assert_eq!(values.get("SERVICE_CONTROL_STACK_HOST_PATH"), "/srv/connect-stack");
+        assert!(values.get("SERVICE_CONTROL_TOKEN").len() >= 32);
+        assert!(result.compose.contains("service-control-argws-connect-develop:"));
+        assert!(!result.compose.contains("systemctl"));
+        assert!(result.compose.contains("/var/run/docker.sock:/var/run/docker.sock"));
+    }
+
+    #[test]
+    fn manager_default_is_compact_without_removing_traccar_database_credentials() {
+        let result = build(&Options { flavor: Some("production".to_string()), ..Options::default() }).unwrap();
+        let values = parse_env(&result.env);
+        for key in ["PUSHER_ENABLED", "SQS_ENABLED", "NATS_ENABLED", "KAFKA_ENABLED",
+                    "TRACCAR_ENABLED", "MYSQL_SERVICE_ENABLED", "SERVICE_CONTROL_TOKEN"] {
+            assert_eq!(values.get(key), "", "unexpected env key: {key}");
+        }
+        assert_eq!(values.get("DATABASE_PROVIDER"), "postgresql");
+        assert_eq!(values.get("TRACCAR_DATABASE_MODE"), "shared");
+        assert!(values.get("TRACCAR_DATABASE_PASSWORD").len() >= 32);
+        assert!(values.get("TRACCAR_ADMIN_PASSWORD").len() >= 32);
+    }
+
+    #[test]
     fn production_speech_is_opt_in() {
         let result = build(&Options { flavor: Some("production".to_string()), ..Options::default() }).unwrap();
         let values = parse_env(&result.env);
         assert_eq!(values.get("COMPOSE_PROFILES"), "operations");
-        assert_eq!(values.get("SPEECH_ENABLED"), "false");
-        assert_eq!(values.get("TRANSCRIPTION_ENABLED"), "false");
-        assert_eq!(values.get("DICTATION_ENABLED"), "false");
+        assert_eq!(values.get("SPEECH_ENABLED"), "");
+        assert_eq!(values.get("TRANSCRIPTION_ENABLED"), "");
+        assert_eq!(values.get("DICTATION_ENABLED"), "");
         assert_eq!(values.get("SPEECH_WORKER_MODE"), "");
         assert!(values.entries.iter().any(|(key, value)| key == "SPEECH_S3_BUCKET_NAME" && value.is_empty()));
         let enabled = build(&Options { flavor: Some("production".to_string()), modules: Some("transcription".to_string()), ..Options::default() }).unwrap();

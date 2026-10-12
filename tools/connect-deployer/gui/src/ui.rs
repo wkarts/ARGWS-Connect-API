@@ -160,6 +160,7 @@ const ID_SERVER_URL: i32 = 203;
 const ID_DOCS_URL: i32 = 204;
 const ID_PROJECT_NAME: i32 = 205;
 const ID_TOKEN: i32 = 206;
+const ID_CONTROL_HOST_PATH: i32 = 207;
 
 const ID_OPERATIONS: i32 = 300;
 const ID_NATS: i32 = 301;
@@ -168,6 +169,7 @@ const ID_EXTENDED: i32 = 303;
 const ID_MYSQL: i32 = 304;
 const ID_TRACCAR: i32 = 305;
 const ID_TRANSCRIPTION: i32 = 306;
+const ID_CONTROL: i32 = 307;
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
@@ -413,10 +415,14 @@ unsafe fn request(hwnd: H) -> Result<GuiGenerateRequest, String> {
         (ID_MYSQL, "mysql"),
         (ID_TRACCAR, "traccar"),
         (ID_TRANSCRIPTION, "transcription"),
+        (ID_CONTROL, "control"),
     ] {
         if checked(hwnd, id) {
             modules.push(name.to_string());
         }
+    }
+    if checked(hwnd, ID_CONTROL) && text(hwnd, ID_CONTROL_HOST_PATH).trim().is_empty() {
+        return Err("Informe o caminho absoluto da stack no host Linux para ativar o controlador Docker.".to_string());
     }
     let auth = if checked(hwnd, ID_TOKEN_MODE) {
         "token".to_string()
@@ -435,6 +441,7 @@ unsafe fn request(hwnd: H) -> Result<GuiGenerateRequest, String> {
         server_url: text(hwnd, ID_SERVER_URL).trim().to_string(),
         docs_url: text(hwnd, ID_DOCS_URL).trim().to_string(),
         project_name: text(hwnd, ID_PROJECT_NAME).trim().to_string(),
+        service_control_stack_host_path: text(hwnd, ID_CONTROL_HOST_PATH).trim().to_string(),
         force: checked(hwnd, ID_FORCE),
     })
 }
@@ -550,9 +557,10 @@ unsafe extern "system" fn procedure(hwnd: H, message: u32, wparam: usize, _lpara
             checkbox(hwnd, ID_NATS, "NATS", 330, 380, 100);
             checkbox(hwnd, ID_KAFKA, "Kafka", 440, 380, 100);
             checkbox(hwnd, ID_EXTENDED, "Extended", 550, 380, 120);
-            checkbox(hwnd, ID_MYSQL, "MySQL", 680, 380, 100);
+            checkbox(hwnd, ID_MYSQL, "MySQL (alternativo)", 670, 380, 160);
             checkbox(hwnd, ID_TRACCAR, "Traccar", 190, 412, 130);
             checkbox(hwnd, ID_TRANSCRIPTION, "Transcrição", 330, 412, 145);
+            checkbox(hwnd, ID_CONTROL, "Controle Docker", 490, 412, 180);
             SendMessageW(GetDlgItem(hwnd, ID_OPERATIONS), 0x00f1, 1, 0);
             SendMessageW(GetDlgItem(hwnd, ID_TRANSCRIPTION), 0x00f1, 1, 0);
 
@@ -564,11 +572,13 @@ unsafe extern "system" fn procedure(hwnd: H, message: u32, wparam: usize, _lpara
             SendMessageW(GetDlgItem(hwnd, ID_TOKEN), EM_SETREADONLY, 1, 0);
             checkbox(hwnd, ID_FORCE, "Permitir substituir compose.yaml e .env existentes", 190, 486, 420);
 
-            button(hwnd, ID_PREPARE, "Preparar stack", 26, 530, 190);
-            button(hwnd, ID_VALIDATE, "Validar pasta", 226, 530, 190);
-            button(hwnd, ID_OPEN, "Abrir pasta", 426, 530, 190);
-            label(hwnd, "A GUI somente prepara e valida arquivos. Ela não executa deploy remoto.", 26, 574, 800, 24);
-            let status = status_box(hwnd, 900, 26, 606, 802, 92);
+            label(hwnd, "Pasta no host Linux", 26, 524, 158, 26);
+            edit(hwnd, ID_CONTROL_HOST_PATH, "", 190, 520, 638);
+            button(hwnd, ID_PREPARE, "Preparar stack", 26, 573, 190);
+            button(hwnd, ID_VALIDATE, "Validar pasta", 226, 573, 190);
+            button(hwnd, ID_OPEN, "Abrir pasta", 426, 573, 190);
+            label(hwnd, "A GUI gera apenas compose.yaml e .env; nenhuma instalação é feita no Linux.", 26, 618, 800, 24);
+            let status = status_box(hwnd, 900, 26, 652, 802, 92);
             STATUS.store(status, Ordering::Relaxed);
             0
         }
@@ -640,7 +650,7 @@ pub fn run() {
             0x80000000u32 as i32,
             0x80000000u32 as i32,
             870,
-            750,
+            810,
             null_mut(),
             null_mut(),
             instance,

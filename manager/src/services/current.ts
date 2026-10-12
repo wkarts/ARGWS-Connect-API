@@ -876,7 +876,7 @@ export const current = {
     const result = await api<any>('/manager-api/v1/services', { timeout: 60000 })
     return Array.isArray(result?.services) ? result.services : []
   },
-  async updateOptionalService(id: string, input: { enabled: boolean; version: number; confirmImpact: boolean }) {
+  async updateOptionalService(id: string, input: { enabled: boolean; version: number; deferUntilRestart?: boolean }) {
     return api<any>(`/manager-api/v1/services/${encodeURIComponent(id)}`, { method: 'PUT', data: input, timeout: 330000 })
   },
   async traccarOverview(): Promise<{ server: any; devices: any[]; positions: any[]; refreshedAt: string; map?: { tileUrl: string } }> {

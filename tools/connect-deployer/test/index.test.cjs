@@ -16,8 +16,8 @@ test('seleciona modulos sem ativar extended acidentalmente', () => {
   });
   const env = parseEnv(result.env);
   assert.equal(env.get('COMPOSE_PROFILES'), 'operations,traccar');
-  assert.equal(env.get('SPEECH_ENABLED'), 'false');
-  assert.equal(env.get('MANAGER_FEATURE_TRANSCRIPTION'), 'false');
+  assert.equal(env.has('SPEECH_ENABLED'), false);
+  assert.equal(env.has('MANAGER_FEATURE_TRANSCRIPTION'), false);
   assert.equal(env.get('TRACCAR_ENABLED'), 'true');
   assert.equal(env.get('TRACCAR_MODE'), 'internal');
   assert.equal(env.get('TRACCAR_TOKEN'), '');
@@ -29,9 +29,9 @@ test('seleciona modulos sem ativar extended acidentalmente', () => {
 test('speech is opt-in in production and enabled when explicitly selected', () => {
   const standard = parseEnv(build({ flavor: 'production', sets: [] }).env);
   assert.equal(standard.get('COMPOSE_PROFILES'), 'operations');
-  assert.equal(standard.get('SPEECH_ENABLED'), 'false');
-  assert.equal(standard.get('TRANSCRIPTION_ENABLED'), 'false');
-  assert.equal(standard.get('DICTATION_ENABLED'), 'false');
+  assert.equal(standard.has('SPEECH_ENABLED'), false);
+  assert.equal(standard.has('TRANSCRIPTION_ENABLED'), false);
+  assert.equal(standard.has('DICTATION_ENABLED'), false);
   assert.equal(standard.has('SPEECH_WORKER_MODE'), false);
   assert.equal(standard.has('SPEECH_TRANSCRIPTION_REPLICAS'), false);
   const selected = parseEnv(build({ flavor: 'canonical', modules: 'transcription', sets: [] }).env);
@@ -78,6 +78,32 @@ test('extended seleciona NATS e Kafka', () => {
   assert.deepEqual(parseModules('extended'), ['nats', 'kafka', 'extended']);
   const result = build({ flavor: 'production', modules: 'extended', sets: [] });
   assert.equal(parseEnv(result.env).get('COMPOSE_PROFILES'), 'nats,kafka,extended');
+});
+
+test('runtime controller is a Compose profile and deployer generates only compose.yaml plus .env', () => {
+  const result = build({ flavor: 'develop', modules: 'operations,control', sets: [], output: '/tmp/connect-service-control' });
+  const env = parseEnv(result.env);
+  assert.equal(env.get('COMPOSE_PROFILES'), 'operations,control');
+  assert.equal(env.has('MYSQL_SERVICE_ENABLED'), false);
+  assert.ok(env.get('SERVICE_CONTROL_TOKEN').length >= 32);
+  assert.match(result.compose, /service-control-argws-connect-develop:/);
+  assert.doesNotMatch(result.compose, /install-service-control-host\.sh|systemctl/);
+  assert.match(result.compose, /\/var\/run\/docker\.sock:\/var\/run\/docker\.sock/);
+});
+
+test('new deployments are compact and Manager-first, imported settings stay intact', () => {
+  const env = parseEnv(build({ flavor: 'production', sets: [] }).env);
+  for (const key of ['PUSHER_ENABLED', 'SQS_ENABLED', 'NATS_ENABLED',
+    'KAFKA_ENABLED', 'TRACCAR_ENABLED', 'SPEECH_ENABLED', 'MYSQL_SERVICE_ENABLED',
+    'SERVICE_CONTROL_TOKEN', 'SERVICE_CONTROL_URL']) {
+    assert.equal(env.has(key), false, key);
+  }
+  assert.equal(env.get('DATABASE_PROVIDER'), 'postgresql');
+  assert.equal(env.get('TRACCAR_DATABASE_MODE'), 'shared');
+  assert.ok(env.get('TRACCAR_ADMIN_PASSWORD').length >= 32);
+  assert.ok(env.get('TRACCAR_DATABASE_PASSWORD').length >= 32);
+  const manual = parseEnv(build({ flavor: 'production', sets: ['SQS_ENABLED=false'] }).env);
+  assert.equal(manual.get('SQS_ENABLED'), 'false');
 });
 
 test('bloqueia token Traccar igual a chave da API', () => {

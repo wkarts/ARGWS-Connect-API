@@ -32,7 +32,7 @@ export class ManagerOptionalServicesRouter {
         !input ||
         typeof input !== 'object' ||
         Array.isArray(input) ||
-        Object.keys(input).some((key) => !['version', 'enabled', 'confirmImpact'].includes(key))
+        Object.keys(input).some((key) => !['version', 'enabled', 'deferUntilRestart'].includes(key))
       ) {
         res.status(400).json({ error: 'Configuração inválida.' });
         return;
@@ -41,7 +41,7 @@ export class ManagerOptionalServicesRouter {
         service: String(req.params.service || ''),
         version: input.version,
         enabled: input.enabled,
-        confirmImpact: input.confirmImpact,
+        deferUntilRestart: input.deferUntilRestart,
       });
       res.json(service);
     } catch (error) {

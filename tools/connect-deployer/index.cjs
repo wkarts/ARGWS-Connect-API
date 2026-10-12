@@ -39,7 +39,7 @@ const FLAVORS = Object.freeze({
   },
 });
 
-const MODULE_ORDER = ['operations', 'nats', 'kafka', 'extended', 'mysql', 'traccar', 'transcription'];
+const MODULE_ORDER = ['operations', 'mysql', 'control', 'nats', 'kafka', 'extended', 'traccar', 'transcription'];
 const MODULES = new Set(MODULE_ORDER);
 
 const SECRET_KEYS = [
@@ -53,6 +53,7 @@ const SECRET_KEYS = [
   'MINIO_ROOT_PASSWORD',
   'AUTHENTICATION_API_KEY',
   'OPERATIONS_INTERNAL_TOKEN',
+  'SERVICE_CONTROL_TOKEN',
   'FINDHUB_CREDENTIALS_KEY',
   'TRACCAR_ADMIN_PASSWORD',
   'TRACCAR_DATABASE_PASSWORD',
@@ -71,7 +72,7 @@ Uso:
 
 Opcoes:
   --flavor <nome>              develop, homologation, production, canonical, dockge ou cloudpanel
-  --modules <lista>            operations,nats,kafka,extended,mysql,traccar,transcription
+  --modules <lista>            operations,mysql,control,nats,kafka,extended,traccar,transcription
   --output <diretorio>         destino do compose.yaml e .env
   --directory <diretorio>      stack existente para validar
   --from-env <arquivo>         importa um .env existente sem reordenar variaveis
@@ -227,6 +228,28 @@ function composeProfiles(modules) {
   return MODULE_ORDER.filter((module) => profiles.has(module)).join(',');
 }
 
+// New stacks are configured by Manager; installed --from-env stacks retain
+// all historical keys and explicit --set flags without rewriting their state.
+function compactManagerBootstrapEnv(env, options) {
+  if (options.fromEnv) return env;
+  const keys = new Set([
+    'PUSHER_ENABLED', 'SQS_ENABLED', 'NATS_ENABLED', 'KAFKA_ENABLED',
+    'TRACCAR_ENABLED', 'TRACCAR_MODE', 'TRANSCRIPTION_ENABLED',
+    'SPEECH_ENABLED', 'DICTATION_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION',
+    'MYSQL_SERVICE_ENABLED', 'SERVICE_CONTROL_URL', 'SERVICE_CONTROL_IMAGE',
+    'SERVICE_CONTROL_STACK_HOST_PATH', 'SERVICE_CONTROL_TOKEN',
+  ]);
+  const explicit = new Set((options.sets || []).map((value) => value.split('=', 1)[0]));
+  const profiles = parseModules(options.modules === undefined ? parseEnv(env).get('COMPOSE_PROFILES') : options.modules);
+  return env.split('\n').filter((line) => {
+    const match = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
+    if (!match || !keys.has(match[1]) || explicit.has(match[1])) return true;
+    const [_, key, value] = match;
+    if (key.startsWith('SERVICE_CONTROL_')) return profiles.includes('control');
+    return value !== 'false' && value !== 'disabled';
+  }).join('\n');
+}
+
 function loadBase(options) {
   const flavor = options.flavor || 'develop';
   const selected = FLAVORS[flavor];
@@ -273,12 +296,25 @@ function build(options) {
 
   for (const key of SECRET_KEYS) {
     if (key === 'OPERATIONS_INTERNAL_TOKEN' && !modules.includes('operations')) continue;
+    if (key === 'SERVICE_CONTROL_TOKEN' && !modules.includes('control')) continue;
     if (isPlaceholder(envValue(values, key)) && (key !== 'TRACCAR_ADMIN_PASSWORD' && key !== 'TRACCAR_DATABASE_PASSWORD')) {
       values.set(key, secret());
       generated.add(key);
     }
   }
 
+  if (modules.includes('control') && options.output && process.platform === 'linux' && !envValue(values, 'SERVICE_CONTROL_STACK_HOST_PATH')) {
+    updates.SERVICE_CONTROL_STACK_HOST_PATH = path.resolve(options.output);
+  }
+
+  if (!options.fromEnv) {
+    for (const key of ['TRACCAR_ADMIN_PASSWORD', 'TRACCAR_DATABASE_PASSWORD']) {
+      if (isPlaceholder(envValue(values, key))) {
+        values.set(key, secret());
+        generated.add(key);
+      }
+    }
+  }
   if (modules.includes('operations')) {
     if (isPlaceholder(envValue(values, 'OPERATIONS_INTERNAL_TOKEN'))) {
       values.set('OPERATIONS_INTERNAL_TOKEN', secret());
@@ -334,10 +370,18 @@ function build(options) {
   const retiredSpeechKeys = new Set(["SPEECH_WORKER_MODE", "SPEECH_WORKER_CONCURRENCY", "TRANSCRIPTION_WORKER_CONCURRENCY", "SPEECH_TRANSCRIPTION_REPLICAS", "SPEECH_DICTATION_REPLICAS", "DICTATION_WORKER_CONCURRENCY", "ARGWS_CONNECT_TRANSCRIPTION_WORKER_IMAGE", "SPEECH_WORKER_MEMORY", "SPEECH_WORKER_CPUS", "TRANSCRIPTION_WORKER_MEMORY", "TRANSCRIPTION_WORKER_CPUS", "TRANSCRIPTION_WORKER_TMPFS_SIZE", "SPEECH_SYNC_MODEL_CACHE", "TRANSCRIPTION_MODEL_STORAGE_PREFIX", "TRANSCRIPTION_MODEL_CACHE_DIR"]);
   for (const key of retiredSpeechKeys) values.delete(key);
   const cleanBaseEnv = base.env.split('\n').filter((line) => !retiredSpeechKeys.has(line.trim().split('=', 1)[0])).join('\n');
-  const finalEnv = setEnv(cleanBaseEnv, Object.fromEntries(values));
-  const report = validate({ compose: base.compose, env: finalEnv, modules, flavor: base.flavor });
+  const finalEnv = compactManagerBootstrapEnv(setEnv(cleanBaseEnv, Object.fromEntries(values)), options);
+  // The Deployer always emits compose.yaml even when its source flavor uses
+  // docker-compose.yml. The private controller must inspect the generated
+  // filename, never assume the source repository filename is deployed.
+  const deployedCompose = base.compose
+    .replace('SERVICE_CONTROL_COMPOSE_FILE: docker-compose.yml', 'SERVICE_CONTROL_COMPOSE_FILE: compose.yaml')
+    .replace('SERVICE_CONTROL_COMPOSE_FILE: docker-compose.dev.yaml', 'SERVICE_CONTROL_COMPOSE_FILE: compose.yaml')
+    .replace('SERVICE_CONTROL_COMPOSE_FILE: docker-compose.yaml', 'SERVICE_CONTROL_COMPOSE_FILE: compose.yaml');
+  const report = validate({ compose: deployedCompose, env: finalEnv, modules, flavor: base.flavor });
   return {
     ...base,
+    compose: deployedCompose,
     modules,
     profiles: composeProfiles(modules),
     env: finalEnv,
@@ -351,6 +395,7 @@ function validate({ compose, env, modules = [], flavor = 'unknown' }) {
   const errors = [];
   const required = ['AUTHENTICATION_API_KEY', 'METRICS_PASSWORD', 'POSTGRES_PASSWORD', 'REDIS_PASSWORD', 'RABBITMQ_DEFAULT_PASS', 'S3_SECRET_KEY', 'MINIO_ROOT_PASSWORD', 'FINDHUB_CREDENTIALS_KEY'];
   if (modules.includes('mysql')) required.push('MYSQL_PASSWORD', 'MYSQL_ROOT_PASSWORD');
+  if (modules.includes('control')) required.push('SERVICE_CONTROL_TOKEN', 'SERVICE_CONTROL_STACK_HOST_PATH');
   if (modules.includes('operations')) required.push('OPERATIONS_INTERNAL_TOKEN');
   if (modules.includes('traccar')) required.push('TRACCAR_ADMIN_PASSWORD', 'TRACCAR_DATABASE_PASSWORD');
   for (const key of required) {

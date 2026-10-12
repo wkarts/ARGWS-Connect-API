@@ -12,7 +12,8 @@
     "application_images": [
       "ghcr.io/wkarts/argws-connect-api",
       "ghcr.io/wkarts/argws-connect-manager",
-      "ghcr.io/wkarts/connect-transcription-service"
+      "ghcr.io/wkarts/connect-transcription-service",
+      "ghcr.io/wkarts/argws-connect-service-control"
     ],
     "infrastructure_images": [
       "ghcr.io/wkarts/argws-connect-node:24-alpine",

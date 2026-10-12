@@ -6,9 +6,18 @@ instalado, os segredos, os identificadores e todos os volumes.
 A transcrição e o ditado agora usam somente `transcription-service-fersoft-connect-<canal>`.
 Os workers anteriores não integram mais os manifests, imagens ou dependências novas.
 O perfil `transcription` é opcional e não é incluído por padrão.
+O perfil `control` adiciona um controlador Docker seguro em **outro container**,
+sem Node/systemd/scripts instalados no Linux; o deploy continua composto
+somente por `compose.yaml`, `.env` e volumes persistidos. A configuração
+inicial exige um segredo dedicado e o caminho absoluto da stack no host:
+`SERVICE_CONTROL_TOKEN` e `SERVICE_CONTROL_STACK_HOST_PATH`.
+Depois de ativar `control` uma vez, o Manager liga/desliga módulos opcionais
+sem editar o `.env` novamente. PostgreSQL/MySQL permanecem fora do
+controlador e não podem ser interrompidos por ele.
+
 Nenhum envio/recebimento, áudio, vídeo, PTT, chamada ou provider depende do ASR.
 
-A instalação nova habilita somente `operations` por padrão. Kafka, ZooKeeper, NATS, MySQL alternativo e Traccar continuam disponíveis por perfis opcionais.
+Instalações PostgreSQL novas iniciam somente o banco PostgreSQL e `operations`. MySQL continua disponível como provedor alternativo no perfil `mysql`; Kafka, ZooKeeper, NATS e Traccar permanecem opcionais.
 Para habilitar fala, acrescente `transcription` quando necessário e configure
 `SPEECH_ENABLED`, `TRANSCRIPTION_ENABLED`, `DICTATION_ENABLED` e
 `MANAGER_FEATURE_TRANSCRIPTION` explicitamente, e provisione o modelo nativo com checksum.
