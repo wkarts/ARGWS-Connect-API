@@ -15,23 +15,25 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 CHANNELS = ('develop', 'production')
 FULL_STACK_DEFAULTS = {
-    'COMPOSE_PROFILES': 'operations',
+    'COMPOSE_PROFILES': 'operations,traccar,transcription',
     'OPERATIONS_ENABLED': 'true',
     'NATS_ENABLED': 'false',
     'KAFKA_ENABLED': 'false',
     'KAFKA_AUTO_CREATE_TOPICS': 'false',
+    'SQS_ENABLED': 'false',
+    'PUSHER_ENABLED': 'false',
     'MYSQL_SERVICE_ENABLED': 'false',
-    'TRACCAR_ENABLED': 'false',
-    'TRACCAR_MODE': 'disabled',
-    'TRACCAR_REPLICAS': '0',
+    'TRACCAR_ENABLED': 'true',
+    'TRACCAR_MODE': 'internal',
+    'TRACCAR_REPLICAS': '1',
     'FINDHUB_MIN_TRACKING_INTERVAL_SECONDS': '30',
     'FINDHUB_STORE_POSITION_HISTORY': 'true',
     'SERVER_DISABLE_DOCS': 'false',
     'SERVER_DISABLE_MANAGER': 'false',
-    'TRANSCRIPTION_ENABLED': 'false',
-    'SPEECH_ENABLED': 'false',
-    'DICTATION_ENABLED': 'false',
-    'MANAGER_FEATURE_TRANSCRIPTION': 'false',
+    'TRANSCRIPTION_ENABLED': 'true',
+    'SPEECH_ENABLED': 'true',
+    'DICTATION_ENABLED': 'true',
+    'MANAGER_FEATURE_TRANSCRIPTION': 'true',
     'SPEECH_GLOBAL_CONCURRENCY': '1',
     'TRANSCRIPTION_PROVIDER': 'local',
 }
@@ -130,20 +132,17 @@ instalado, os segredos, os identificadores e todos os volumes.
 
 A transcrição e o ditado agora usam somente `transcription-service-fersoft-connect-<canal>`.
 Os workers anteriores não integram mais os manifests, imagens ou dependências novas.
-O perfil `transcription` é opcional e não é incluído por padrão.
-O perfil `control` adiciona um controlador Docker seguro em **outro container**,
-sem Node/systemd/scripts instalados no Linux; o deploy continua composto
-somente por `compose.yaml`, `.env` e volumes persistidos. A configuração
-inicial exige um segredo dedicado e o caminho absoluto da stack no host:
-`SERVICE_CONTROL_TOKEN` e `SERVICE_CONTROL_STACK_HOST_PATH`.
-Depois de ativar `control` uma vez, o Manager liga/desliga módulos opcionais
-sem editar o `.env` novamente. PostgreSQL/MySQL permanecem fora do
-controlador e não podem ser interrompidos por ele.
+Traccar e transcrição são incluídos e ativados nas instalações novas por padrão.
+O Deployer pode desativá-los explicitamente antes de gerar o pacote.
+O gerenciamento de recursos é feito offline pelo Deployer ao criar ou editar
+os arquivos `compose.yaml` e `.env`, sem SSH ou controlador Docker.
+A configuração de infraestrutura permanece versionada; a ativação de serviços
+não exige nem executa comandos diretamente do Manager.
 
 Nenhum envio/recebimento, áudio, vídeo, PTT, chamada ou provider depende do ASR.
 
-Instalações PostgreSQL novas iniciam somente o banco PostgreSQL e `operations`. MySQL continua disponível como provedor alternativo no perfil `mysql`; Kafka, ZooKeeper, NATS e Traccar permanecem opcionais.
-Para habilitar fala, acrescente `transcription` quando necessário e configure
+Instalações novas iniciam PostgreSQL, `operations`, Traccar e transcrição; MySQL permanece alternativo no perfil `mysql`. Kafka/ZooKeeper, NATS, Pusher e SQS ficam desativados, mas disponíveis no Deployer.
+Para desativar fala, retire `transcription` e configure
 `SPEECH_ENABLED`, `TRANSCRIPTION_ENABLED`, `DICTATION_ENABLED` e
 `MANAGER_FEATURE_TRANSCRIPTION` explicitamente, e provisione o modelo nativo com checksum.
 Não copie o exemplo sobre um `.env` instalado. Migre o seletor de motor/modelo antes
