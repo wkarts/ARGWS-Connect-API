@@ -1,6 +1,5 @@
 import { RouterBroker } from '@api/abstract/abstract.router';
 import { ManagerEmbeddingService } from '@api/services/manager-embedding.service';
-import { ManagerOptionalServicesService } from '@api/services/manager-optional-services.service';
 import { traccarManagerPortalEnabled } from '@api/services/traccar-manager.service';
 import { managerFeatures } from '@config/manager-features.config';
 import { internalDocsTarget } from '@utils/internalDocsTarget';
@@ -29,10 +28,7 @@ function readApplicationVersion(): string {
 
 const applicationVersion = readApplicationVersion();
 
-function managerRuntimeConfig(
-  embedding: ManagerFramePolicy = managerFramePolicy(),
-  featureOverrides: Record<string, boolean> = {},
-) {
+function managerRuntimeConfig(embedding: ManagerFramePolicy = managerFramePolicy()) {
   const base = {
     compatibility: 'current',
     apiBaseUrl: process.env.MANAGER_API_BASE_URL?.trim() || '',
@@ -43,16 +39,13 @@ function managerRuntimeConfig(
     embedding,
     features: { ...managerFeatures(), traccar: traccarManagerPortalEnabled() },
   };
-  return { ...base, features: { ...base.features, ...featureOverrides } };
+  return base;
 }
 
 export class ViewsRouter extends RouterBroker {
   public readonly router: Router;
 
-  constructor(
-    private readonly embeddingService: ManagerEmbeddingService,
-    private readonly optionalServices: ManagerOptionalServicesService,
-  ) {
+  constructor(private readonly embeddingService: ManagerEmbeddingService) {
     super();
     this.router = Router();
 
@@ -77,8 +70,7 @@ export class ViewsRouter extends RouterBroker {
     // Runtime configuration is emitted by the API container so production can
     // hide unfinished screens through ENV without rebuilding the Manager.
     this.router.get('/assets/runtime-config.js', async (_req, res) => {
-      const overrides = await this.optionalServices.featureFlags().catch(() => ({}));
-      const config = JSON.stringify(managerRuntimeConfig(await this.embeddingService.policy(), overrides)).replace(
+      const config = JSON.stringify(managerRuntimeConfig(await this.embeddingService.policy())).replace(
         /</g,
         '\\u003c',
       );
