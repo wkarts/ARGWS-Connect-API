@@ -488,7 +488,10 @@ fn build(options: &Options) -> Result<BuildResult, String> {
         if values.get("PUSHER_ENABLED") == "true" { "pusher".into() } else { String::new() },
         if values.get("SQS_ENABLED") == "true" { "sqs".into() } else { String::new() },
     ].into_iter().filter(|value| !value.is_empty()).collect::<Vec<_>>().join(",");
-    let modules = parse_modules(options.modules.as_deref().or(Some(selected_profiles.as_str())))?;
+    let recommended = "operations,traccar,transcription";
+    let modules = parse_modules(options.modules.as_deref().or(Some(
+        if imported { selected_profiles.as_str() } else { recommended }
+    )))?;
     let profiles = compose_profiles(&modules);
     let mut generated = Vec::new();
 
@@ -603,6 +606,34 @@ fn build(options: &Options) -> Result<BuildResult, String> {
             return Err(format!("nome de variavel invalido em --set: {key}"));
         }
         values.set(key, value.to_string());
+    }
+
+    // For new stacks, database mode must match the Compose service hostname.
+    // Existing imports retain their legacy mode, URL, passwords and volumes.
+    if !imported && modules.iter().any(|item| item == "traccar") {
+        let mode = values.get("TRACCAR_DATABASE_MODE");
+        let mode = if mode.is_empty() { "shared".to_owned() } else { mode };
+        if mode != "shared" && mode != "dedicated" {
+            return Err("TRACCAR_DATABASE_MODE deve ser shared ou dedicated".to_string());
+        }
+        let resolve_service = |prefix: &str| -> Option<String> {
+            compose.lines().find_map(|line| {
+                let name = line.strip_prefix("  ")?.strip_suffix(':')?;
+                if (name == prefix || name.starts_with(&format!("{prefix}-")))
+                    && !name.contains(char::is_whitespace)
+                {
+                    Some(name.to_string())
+                } else {
+                    None
+                }
+            })
+        };
+        let primary = resolve_service("postgres").ok_or("Compose sem PostgreSQL principal")?;
+        let legacy = resolve_service("traccar-postgres").ok_or("Compose sem banco dedicado de compatibilidade")?;
+        if !options.sets.iter().any(|line| line.starts_with("TRACCAR_DATABASE_HOST=")) {
+            values.set("TRACCAR_DATABASE_HOST", if mode == "shared" { primary } else { legacy });
+        }
+        values.set("TRACCAR_LEGACY_DB_PROFILE", if mode == "shared" { "traccar-dedicated" } else { "traccar" });
     }
 
     if modules.iter().any(|item| item == "traccar") && traccar_auth == "credentials" && !values.get("TRACCAR_TOKEN").is_empty() {
