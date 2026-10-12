@@ -166,7 +166,11 @@ export const metaCloudWebhookSerializer = new MetaCloudWebhookSerializer(
 );
 
 export const eventManager = new EventManager(prismaRepository, waMonitor);
-export const managerOptionalServicesService = new ManagerOptionalServicesService(prismaRepository, eventManager, transcriptionService);
+export const managerOptionalServicesService = new ManagerOptionalServicesService(
+  prismaRepository,
+  eventManager,
+  transcriptionService,
+);
 export const metaCloudWebhookDispatcher = new MetaCloudWebhookDispatcher(
   prismaRepository,
   metaCloudIdentityResolver,
