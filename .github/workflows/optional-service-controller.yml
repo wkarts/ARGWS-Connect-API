@@ -68,7 +68,7 @@ jobs:
           file: ./operations-agent/Dockerfile.control
           platforms: linux/${{ matrix.arch }}
           push: ${{ github.event_name == 'push' }}
-          tags: ghcr.io/${{ github.repository_owner }}/argws-connect-service-control:${{ github.ref_name }}-${{ matrix.arch }}
+          tags: ghcr.io/${{ github.repository_owner }}/argws-connect-service-control:sha-${{ github.sha }}-${{ matrix.arch }}
           cache-from: type=gha,scope=service-control-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=service-control-${{ matrix.arch }}
 
@@ -91,4 +91,4 @@ jobs:
           set -euo pipefail
           image="ghcr.io/${{ github.repository_owner }}/argws-connect-service-control"
           docker buildx imagetools create -t "$image:${{ github.ref_name }}" \
-            "$image:${{ github.ref_name }}-amd64" "$image:${{ github.ref_name }}-arm64"
+            "$image:sha-${{ github.sha }}-amd64" "$image:sha-${{ github.sha }}-arm64"
