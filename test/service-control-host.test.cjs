@@ -64,6 +64,21 @@ test('host controller refuses unsupported resources, bodies and mutations of ano
     });
   }
   try {
+    // Internal endpoint requires a long independent secret even on the
+    // private Docker network. A stolen Manager token alone is insufficient.
+    const unauthorized = await new Promise((resolve, reject) => {
+      const req = http.request({
+        hostname: '127.0.0.1', port, method: 'POST', path: '/v1/services/nats/stop',
+        headers: { 'X-Control-Token': 'wrong-token' },
+      }, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(unauthorized, 401);
+
     assert.equal((await request('/v1/services/../api/start', 'POST')).status, 404);
     assert.equal((await request('/v1/services/mysql/start', 'POST')).status, 404);
     assert.equal((await request('/v1/services/mysql/stop', 'POST')).status, 404);
