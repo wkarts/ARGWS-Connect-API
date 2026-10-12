@@ -226,7 +226,10 @@ export class KafkaController extends EventController implements EventControllerI
 
     this.reconnectTimer = setTimeout(async () => {
       this.reconnectTimer = null;
-      if (!this.status) { this.isReconnecting = false; return; }
+      if (!this.status) {
+        this.isReconnecting = false;
+        return;
+      }
       try {
         this.logger.info(
           `Attempting to reconnect to Kafka (attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})`,
