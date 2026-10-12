@@ -29,7 +29,10 @@ function readApplicationVersion(): string {
 
 const applicationVersion = readApplicationVersion();
 
-function managerRuntimeConfig(embedding: ManagerFramePolicy = managerFramePolicy(), featureOverrides: Record<string, boolean> = {}) {
+function managerRuntimeConfig(
+  embedding: ManagerFramePolicy = managerFramePolicy(),
+  featureOverrides: Record<string, boolean> = {},
+) {
   const base = {
     compatibility: 'current',
     apiBaseUrl: process.env.MANAGER_API_BASE_URL?.trim() || '',
