@@ -639,12 +639,12 @@ services:
     cpu_shares: 384
     stop_grace_period: 90s
     depends_on:
-      traccar-postgres-fersoft-connect-production:
-        condition: service_healthy
+      traccar-db-prepare-fersoft-connect-production:
+        condition: service_completed_successfully
     environment:
       CONFIG_USE_ENVIRONMENT_VARIABLES: 'true'
       DATABASE_DRIVER: org.postgresql.Driver
-      DATABASE_URL: jdbc:postgresql://traccar-postgres-fersoft-connect-production:5432/traccar
+      DATABASE_URL: jdbc:postgresql://${TRACCAR_DATABASE_HOST:-traccar-postgres-fersoft-connect-production}:5432/traccar
       DATABASE_USER: traccar
       DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
       WEB_PORT: '8082'
@@ -679,7 +679,7 @@ services:
   traccar-postgres-fersoft-connect-production:
     container_name: traccar-postgres-fersoft-connect-production
     profiles:
-    - traccar
+    - ${TRACCAR_LEGACY_DB_PROFILE:-traccar}
     image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
     restart: unless-stopped
     cpu_shares: 512
@@ -822,6 +822,54 @@ services:
       timeout: 3s
       retries: 12
       start_period: 5s
+    networks:
+    - fersoft-connect-production-net
+    logging:
+      driver: json-file
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: ${DOCKER_LOG_MAX_FILE:-5}
+  traccar-db-prepare-fersoft-connect-production:
+    container_name: traccar-db-prepare-fersoft-connect-production
+    profiles:
+    - traccar
+    image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
+    pull_policy: always
+    restart: 'no'
+    entrypoint:
+    - /bin/bash
+    - -ec
+    command:
+    - "set -Eeuo pipefail\nmode=\"$$TRACCAR_DATABASE_MODE\"\n: \"$$TRACCAR_DATABASE_PASSWORD\"\nif [ \"$$mode\" = shared ];\
+      \ then\n  : \"$$POSTGRES_PASSWORD\"\n  export PGPASSWORD=\"$$POSTGRES_PASSWORD\"\n  ready=false\n  for attempt in $$(seq\
+      \ 1 60); do\n    if psql --no-password -X -qAt -h \"$$PRIMARY_POSTGRES_HOST\" -U \"$$POSTGRES_USERNAME\" -d postgres\
+      \ -c 'SELECT 1' 2>/dev/null | grep -qx 1; then\n      ready=true\n      break\n    fi\n    sleep 2\n  done\n  if [ \"\
+      $$ready\" != true ]; then\n    echo 'PostgreSQL principal indisponivel; Traccar nao iniciado.' >&2\n    exit 31\n  fi\n\
+      \  psql --no-password -X -q -v ON_ERROR_STOP=1 -v role_password=\"$$TRACCAR_DATABASE_PASSWORD\" -h \"$$PRIMARY_POSTGRES_HOST\"\
+      \ -U \"$$POSTGRES_USERNAME\" -d postgres <<'SQL'\nSELECT format('CREATE ROLE traccar LOGIN PASSWORD %L', :'role_password')\n\
+      WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'traccar') \\gexec\nSELECT 'CREATE DATABASE traccar OWNER traccar'\n\
+      WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'traccar') \\gexec\nALTER ROLE traccar NOSUPERUSER NOCREATEDB\
+      \ NOCREATEROLE NOREPLICATION NOBYPASSRLS;\nSQL\n  unset PGPASSWORD\n  PGPASSWORD=\"$$TRACCAR_DATABASE_PASSWORD\" psql\
+      \ --no-password -X -qAt -h \"$$PRIMARY_POSTGRES_HOST\" -U traccar -d traccar -c 'SELECT 1' | grep -qx 1\nelif [ \"$$mode\"\
+      \ = dedicated ]; then\n  ready=false\n  for attempt in $$(seq 1 90); do\n    if PGPASSWORD=\"$$TRACCAR_DATABASE_PASSWORD\"\
+      \ psql --no-password -X -qAt -h \"$$LEGACY_POSTGRES_HOST\" -U traccar -d traccar -c 'SELECT 1' 2>/dev/null | grep -qx\
+      \ 1; then\n      ready=true\n      break\n    fi\n    sleep 2\n  done\n  if [ \"$$ready\" != true ]; then\n    echo\
+      \ 'Banco Traccar legado indisponivel; volume e dados preservados.' >&2\n    exit 32\n  fi\nelse\n  echo 'TRACCAR_DATABASE_MODE\
+      \ invalido: use shared ou dedicated.' >&2\n  exit 33\nfi\necho 'Banco Traccar verificado.'\n"
+    environment:
+      TRACCAR_DATABASE_MODE: ${TRACCAR_DATABASE_MODE:-dedicated}
+      TRACCAR_DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_USERNAME: ${POSTGRES_USERNAME:-argws_connect}
+      PRIMARY_POSTGRES_HOST: postgres-fersoft-connect-production
+      LEGACY_POSTGRES_HOST: traccar-postgres-fersoft-connect-production
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    tmpfs:
+    - /tmp
     networks:
     - fersoft-connect-production-net
     logging:
