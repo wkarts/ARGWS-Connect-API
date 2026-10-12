@@ -190,7 +190,8 @@ export class SqsController extends EventController implements EventControllerInt
         };
 
         this.inflightDeliveries++;
-        this.sqs.sendMessage(params, (err) => {
+        try {
+          this.sqs.sendMessage(params, (err) => {
           this.inflightDeliveries = Math.max(0, this.inflightDeliveries - 1);
           if (err) {
             this.logger.error({
@@ -213,7 +214,11 @@ export class SqsController extends EventController implements EventControllerInt
 
             this.logger.log(logData);
           }
-        });
+          });
+        } catch (error) {
+          this.inflightDeliveries = Math.max(0, this.inflightDeliveries - 1);
+          this.logger.error(error);
+        }
       }
     }
   }
