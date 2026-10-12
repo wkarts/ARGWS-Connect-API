@@ -562,7 +562,7 @@ unsafe extern "system" fn procedure(hwnd: H, message: u32, wparam: usize, _lpara
             checkbox(hwnd, ID_TRANSCRIPTION, "Transcrição", 330, 412, 145);
             checkbox(hwnd, ID_CONTROL, "Controle Docker", 490, 412, 180);
             SendMessageW(GetDlgItem(hwnd, ID_OPERATIONS), 0x00f1, 1, 0);
-            SendMessageW(GetDlgItem(hwnd, ID_TRANSCRIPTION), 0x00f1, 1, 0);
+            // Transcription and Traccar are opt-in during deployment creation.
 
             label(hwnd, "Autenticação Traccar", 26, 454, 160, 26);
             radio(hwnd, ID_CREDENTIALS, "Credenciais internas (recomendado)", 190, 450, 270);
