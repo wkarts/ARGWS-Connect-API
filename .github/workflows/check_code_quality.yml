@@ -20,3 +20,38 @@ jobs:
         uses: wkarts/ARGWS-Connect-API/.github/actions/ci-core@main
         env:
           NODE_OPTIONS: --max-old-space-size=4096
+
+  repair-fersoft-template-pr243:
+    name: Synchronize generated Fersoft template (PR 243 only)
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 243 && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fix/optional-services-lifecycle-20261011
+          persist-credentials: true
+      - name: Generate and verify exact template-only changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/sync-fersoft-deployments.py
+          python3 scripts/sync-fersoft-deployments.py --check
+          git diff --check
+          changed="$(git diff --name-only)"
+          test "$changed" = 'deploy/fersoft/production/env.example' || {
+            echo 'Refusing unexpected generated changes:' >&2
+            printf '%s\n' "$changed" >&2
+            exit 1
+          }
+      - name: Commit and push only generated template
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -- deploy/fersoft/production/env.example
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'fix(fersoft): synchronize production optional-service defaults'
+          git push origin HEAD:refs/heads/fix/optional-services-lifecycle-20261011
