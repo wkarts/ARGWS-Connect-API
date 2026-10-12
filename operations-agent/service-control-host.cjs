@@ -145,7 +145,8 @@ function makeHandler(config, execute) {
         }
       }
       const actual = await inspectServices(group, config, execute);
-      return { status: action === 'start' && !actual.active ? 503 : 200, payload: actual };
+      const desiredActive = action === 'start';
+      return { status: actual.active !== desiredActive || (desiredActive && !actual.healthy) ? 503 : 200, payload: actual };
     } catch {
       return { status: 503, payload: { error: 'Service operation failed; check host agent logs' } };
     } finally {
