@@ -3,8 +3,8 @@ import { PrismaRepository } from '@api/repository/repository.service';
 import { HttpStatus, router } from '@api/routes/index.router';
 import {
   eventManager,
-  managerStorageService,
   managerOptionalServicesService,
+  managerStorageService,
   statusBroadcastRetentionService,
   transcriptionService,
   videoMediaService,
@@ -231,8 +231,12 @@ async function bootstrap() {
     await Promise.race([diagnostics.flush(), elapsed(8_000)]).catch(() => undefined);
     process.exit(0);
   };
-  process.once('SIGTERM', () => { void gracefulShutdown('SIGTERM'); });
-  process.once('SIGINT', () => { void gracefulShutdown('SIGINT'); });
+  process.once('SIGTERM', () => {
+    void gracefulShutdown('SIGTERM');
+  });
+  process.once('SIGINT', () => {
+    void gracefulShutdown('SIGINT');
+  });
 
   // Reconcile only explicit administrator choices after boot. Start/stop is
   // delegated to the allowlisted host agent and never blocks HTTP readiness.
