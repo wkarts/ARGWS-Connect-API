@@ -46,6 +46,13 @@ def generate(root: Path = ROOT) -> dict[str, str]:
         expected_profiles = '' if path == 'deploy/canonical/env.example' else 'operations'
         new = replace_one(old, 'COMPOSE_PROFILES', expected_profiles)
         new = replace_one(new, 'MYSQL_SERVICE_ENABLED', 'false')
+        # New deploy templates do not inherit the removed shared Traccar
+        # mode. Actual installed .env files are never opened by this script.
+        obsolete = {'TRACCAR_DATABASE_MODE', 'TRACCAR_DATABASE_HOST', 'TRACCAR_LEGACY_DB_PROFILE'}
+        new = ''.join(
+            line for line in new.splitlines(keepends=True)
+            if not any(line.startswith(key + '=') for key in obsolete)
+        )
         if path == 'deploy/canonical/env.example':
             new = replace_one(new, 'SERVICE_CONTROL_URL', 'http://service-control:8787')
             new = replace_one(new, 'SERVICE_CONTROL_TOKEN', '')
