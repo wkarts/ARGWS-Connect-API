@@ -8,6 +8,7 @@ DEFAULTS = {
  'TRACCAR_INTERNAL_URL':'http://traccar:8082','TRACCAR_INTERNAL_RECEIVER_URL':'http://traccar:5055',
  'TRACCAR_TOKEN':'','TRACCAR_ADMIN_EMAIL':'connect-admin@localhost.invalid','TRACCAR_ADMIN_PASSWORD':'',
  'TRACCAR_DATABASE_PASSWORD':'','TRACCAR_REPLICAS':'0',
+ 'TRACCAR_DATABASE_MODE':'dedicated','TRACCAR_DATABASE_HOST':'','TRACCAR_LEGACY_DB_PROFILE':'traccar',
  'ARGWS_CONNECT_TRACCAR_IMAGE':'ghcr.io/wkarts/argws-connect-traccar:6.15.3-alpine',
  'ARGWS_CONNECT_TRACCAR_DATA_PATH':'./volumes/traccar','ARGWS_CONNECT_TRACCAR_DB_PATH':'./volumes/traccar-postgres',
  'FINDHUB_HISTORY_RETENTION_DAYS':'30','FINDHUB_MAP_TILE_URL':'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
@@ -38,6 +39,8 @@ def validate(env):
  if env.get('TRACCAR_ENABLED','false')=='false':return
  if env.get('TRACCAR_ENABLED')!='true' or env.get('TRACCAR_MODE') not in ('internal','external'):raise ValueError('Selecione o modo Traccar internal/external ao habilitar.')
  if env['TRACCAR_MODE']=='internal':
+  if env.get('TRACCAR_DATABASE_MODE','dedicated') not in ('dedicated','shared'):raise ValueError('TRACCAR_DATABASE_MODE deve ser dedicated ou shared.')
+  if env.get('TRACCAR_DATABASE_MODE')=='shared' and not env.get('TRACCAR_DATABASE_HOST'):raise ValueError('Informe TRACCAR_DATABASE_HOST para modo shared.')
   for name in ('TRACCAR_ADMIN_PASSWORD','TRACCAR_DATABASE_PASSWORD'):
    if not re.fullmatch(r'[A-Za-z0-9_-]{32,256}',env.get(name,'')):raise ValueError('Segredo Traccar ausente ou invalido: '+name)
 
