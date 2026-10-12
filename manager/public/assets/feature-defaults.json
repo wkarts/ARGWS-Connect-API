@@ -78,5 +78,21 @@
   "dictation": [
     "DICTATION_ENABLED",
     false
+  ],
+  "pusher": [
+    "PUSHER_ENABLED",
+    false
+  ],
+  "sqs": [
+    "SQS_ENABLED",
+    false
+  ],
+  "nats": [
+    "NATS_ENABLED",
+    false
+  ],
+  "kafka": [
+    "KAFKA_ENABLED",
+    false
   ]
 }
