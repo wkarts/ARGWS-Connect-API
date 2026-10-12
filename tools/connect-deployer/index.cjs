@@ -17,6 +17,11 @@ const FLAVORS = Object.freeze({
     env: 'deploy/homologation/env.example',
     channel: 'develop',
   },
+  canary: {
+    compose: 'deploy/canary/compose.yaml',
+    env: 'deploy/canary/env.example',
+    channel: 'develop',
+  },
   production: {
     compose: 'deploy/production/compose.yaml',
     env: 'deploy/production/env.example',
@@ -39,7 +44,7 @@ const FLAVORS = Object.freeze({
   },
 });
 
-const MODULE_ORDER = ['operations', 'mysql', 'control', 'nats', 'kafka', 'extended', 'traccar', 'transcription'];
+const MODULE_ORDER = ['operations', 'traccar', 'transcription', 'nats', 'kafka', 'extended', 'pusher', 'sqs', 'mysql'];
 const MODULES = new Set(MODULE_ORDER);
 
 const SECRET_KEYS = [
@@ -53,13 +58,12 @@ const SECRET_KEYS = [
   'MINIO_ROOT_PASSWORD',
   'AUTHENTICATION_API_KEY',
   'OPERATIONS_INTERNAL_TOKEN',
-  'SERVICE_CONTROL_TOKEN',
   'FINDHUB_CREDENTIALS_KEY',
   'TRACCAR_ADMIN_PASSWORD',
   'TRACCAR_DATABASE_PASSWORD',
 ];
 
-const COMMANDS = new Set(['list', 'plan', 'generate', 'validate', 'help', '--help', '-h']);
+const COMMANDS = new Set(['list', 'plan', 'generate', 'validate', 'inspect', 'help', '--help', '-h']);
 
 function usage() {
   return `Connect|API Deployer
@@ -71,11 +75,14 @@ Uso:
   argws-connect-deployer validate --directory ./stack
 
 Opcoes:
-  --flavor <nome>              develop, homologation, production, canonical, dockge ou cloudpanel
-  --modules <lista>            operations,mysql,control,nats,kafka,extended,traccar,transcription
+  --flavor <nome>              develop, canary, homologation, production, canonical, dockge ou cloudpanel
+  --modules <lista>            operations,traccar,transcription,nats,kafka,extended,pusher,sqs,mysql
   --output <diretorio>         destino do compose.yaml e .env
   --directory <diretorio>      stack existente para validar
   --from-env <arquivo>         importa um .env existente sem reordenar variaveis
+  --import-dir <pasta>          importa compose.yaml + .env existentes (offline)
+  --from-compose <arquivo>     importa Compose existente sem trocar servicos/volumes
+  inspect --import-dir <pasta> identifica flavor, projeto e recursos (sem segredos)
   --traccar-auth <modo>        credentials (padrao) ou token
   --traccar-token <token>      token Traccar existente; nunca a chave da API
   --traccar-admin-email <email> email administrativo do Traccar
@@ -87,7 +94,7 @@ Opcoes:
   --json                       imprime o plano em JSON
   --help                       mostra esta ajuda
 
-O gerador cria somente compose.yaml e .env. O stack nao depende de scripts auxiliares.
+O gerador cria somente compose.yaml e .env, sem SSH nem agente Docker. A importacao preserva segredos, nomes e volumes.
 No modo credentials, TRACCAR_TOKEN fica vazio e a API usa a sessao administrativa interna.
 `;
 }
@@ -128,6 +135,8 @@ function parseArgs(argv) {
     else if (item === '--output') options.output = nextValue(argv, ++index, item);
     else if (item === '--directory') options.directory = nextValue(argv, ++index, item);
     else if (item === '--from-env') options.fromEnv = nextValue(argv, ++index, item);
+    else if (item === '--from-compose') options.fromCompose = nextValue(argv, ++index, item);
+    else if (item === '--import-dir') options.importDir = nextValue(argv, ++index, item);
     else if (item === '--traccar-auth') options.traccarAuth = nextValue(argv, ++index, item);
     else if (item === '--traccar-token') options.traccarToken = nextValue(argv, ++index, item);
     else if (item === '--traccar-admin-email') options.traccarAdminEmail = nextValue(argv, ++index, item);
@@ -206,7 +215,7 @@ function updateUriPassword(values, key, placeholder, password) {
 }
 
 function parseModules(raw) {
-  const requested = (raw === undefined ? 'operations' : raw)
+  const requested = (raw === undefined ? 'operations,traccar,transcription' : raw)
     .split(',')
     .map((value) => value.trim().toLowerCase())
     .filter(Boolean);
@@ -223,7 +232,7 @@ function parseModules(raw) {
 }
 
 function composeProfiles(modules) {
-  const profiles = new Set(modules.filter((module) => module !== 'extended'));
+  const profiles = new Set(modules.filter((module) => !['extended','pusher','sqs'].includes(module)));
   if (modules.includes('extended')) profiles.add('extended');
   return MODULE_ORDER.filter((module) => profiles.has(module)).join(',');
 }
