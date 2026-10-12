@@ -331,7 +331,7 @@ export type WhatsAppCall = {
   raw?: any
 }
 
-export type OptionalServiceId = 'kafka' | 'traccar' | 'nats' | 'transcription' | 'mysql'
+export type OptionalServiceId = 'traccar' | 'pusher' | 'sqs' | 'kafka' | 'nats' | 'transcription'
 export type OptionalServiceItem = {
   id: OptionalServiceId
   title: string
@@ -340,6 +340,9 @@ export type OptionalServiceItem = {
   enabled: boolean
   version: number
   manageable: boolean
+  kind: 'container' | 'integration'
+  usageCount: number
+  pendingDisable: boolean
   status: 'active' | 'inactive' | 'degraded' | 'unmanaged'
   healthy: boolean | null
   components: Array<{ name: string; state: string; health: string | null }>
