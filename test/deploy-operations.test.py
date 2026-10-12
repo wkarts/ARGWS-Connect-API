@@ -137,7 +137,9 @@ class EnvironmentTests(unittest.TestCase):
                 continue
             with self.subTest(template=path):
                 env = prepare.values(content)
-                enabled = True
+                # Repository templates remain opt-in; only a fresh Deployer
+                # wizard may recommend transcription explicitly before export.
+                enabled = False
                 profiles = env['COMPOSE_PROFILES'].split(',')
                 self.assertEqual('transcription' in profiles, enabled)
                 self.assertIn('operations', profiles)
