@@ -21,7 +21,7 @@ extern "system" {
     ) -> i32;
 }
 
-const MODULE_ORDER: &[&str] = &["operations", "mysql", "control", "nats", "kafka", "extended", "traccar", "transcription"];
+const MODULE_ORDER: &[&str] = &["operations", "traccar", "transcription", "nats", "kafka", "extended", "pusher", "sqs", "mysql"];
 const SECRET_KEYS: &[&str] = &[
     "METRICS_PASSWORD",
     "POSTGRES_PASSWORD",
@@ -33,7 +33,6 @@ const SECRET_KEYS: &[&str] = &[
     "MINIO_ROOT_PASSWORD",
     "AUTHENTICATION_API_KEY",
     "OPERATIONS_INTERNAL_TOKEN",
-    "SERVICE_CONTROL_TOKEN",
     "FINDHUB_CREDENTIALS_KEY",
     "TRACCAR_ADMIN_PASSWORD",
     "TRACCAR_DATABASE_PASSWORD",
@@ -48,11 +47,14 @@ Uso:
   argws-connect-deployer validate --directory ./stack
 
 Opcoes:
-  --flavor <nome>              develop, homologation, production, canonical, dockge ou cloudpanel
-  --modules <lista>            operations,mysql,control,nats,kafka,extended,traccar,transcription
+  --flavor <nome>              develop, canary, homologation, production, canonical, dockge ou cloudpanel
+  --modules <lista>            operations,traccar,transcription,nats,kafka,extended,pusher,sqs,mysql
   --output <diretorio>         destino do compose.yaml e .env
   --directory <diretorio>      stack existente para validar
   --from-env <arquivo>         importa um .env existente sem reordenar variaveis
+  --from-compose <arquivo>     importa Compose existente sem perder volumes
+  --import-dir <pasta>         le .env e Compose locais sem SSH
+  inspect --import-dir <pasta> identifica instalacao sem revelar segredos
   --traccar-auth <modo>        credentials (padrao) ou token
   --traccar-token <token>      token Traccar existente; nunca a chave da API
   --traccar-admin-email <email> email administrativo do Traccar
@@ -76,6 +78,8 @@ struct Options {
     output: Option<String>,
     directory: Option<String>,
     from_env: Option<String>,
+    from_compose: Option<String>,
+    import_dir: Option<String>,
     traccar_auth: Option<String>,
     traccar_token: Option<String>,
     traccar_admin_email: Option<String>,
@@ -134,7 +138,7 @@ fn valid_name(value: &str) -> bool {
 
 fn parse_args(args: &[String]) -> Result<Options, String> {
     let command = args.first().cloned().unwrap_or_else(|| "help".to_string());
-    if !matches!(command.as_str(), "list" | "plan" | "generate" | "validate" | "help" | "--help" | "-h") {
+    if !matches!(command.as_str(), "list" | "plan" | "generate" | "validate" | "inspect" | "help" | "--help" | "-h") {
         return Err(format!("comando desconhecido: {command}\n\n{USAGE}"));
     }
     let mut options = Options {
@@ -157,6 +161,8 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--output" => options.output = Some(next_value(args, &mut index, item)?),
             "--directory" => options.directory = Some(next_value(args, &mut index, item)?),
             "--from-env" => options.from_env = Some(next_value(args, &mut index, item)?),
+            "--from-compose" => options.from_compose = Some(next_value(args, &mut index, item)?),
+            "--import-dir" => options.import_dir = Some(next_value(args, &mut index, item)?),
             "--traccar-auth" => options.traccar_auth = Some(next_value(args, &mut index, item)?),
             "--traccar-token" => options.traccar_token = Some(next_value(args, &mut index, item)?),
             "--traccar-admin-email" => options.traccar_admin_email = Some(next_value(args, &mut index, item)?),
@@ -323,7 +329,7 @@ fn update_uri_password(values: &mut EnvValues, key: &str, placeholder: &str, pas
 }
 
 fn parse_modules(raw: Option<&str>) -> Result<Vec<String>, String> {
-    let raw = raw.unwrap_or("operations");
+    let raw = raw.unwrap_or("operations,traccar,transcription");
     let requested: Vec<_> = raw
         .split(',')
         .map(|value| value.trim().to_ascii_lowercase())
@@ -356,7 +362,7 @@ fn parse_modules(raw: Option<&str>) -> Result<Vec<String>, String> {
 fn compose_profiles(modules: &[String]) -> String {
     let mut profiles = Vec::new();
     for module in MODULE_ORDER {
-        if *module != "extended" && modules.iter().any(|item| item == *module) {
+        if !["extended", "pusher", "sqs"].contains(module) && modules.iter().any(|item| item == *module) {
             profiles.push((*module).to_string());
         }
     }
@@ -773,6 +779,7 @@ fn validate_directory(options: &Options) -> Result<(), String> {
 /// also available through the CLI `list` command.
 pub const GUI_FLAVORS: &[&str] = &[
     "develop",
+    "canary",
     "homologation",
     "production",
     "canonical",
@@ -781,7 +788,7 @@ pub const GUI_FLAVORS: &[&str] = &[
 ];
 
 /// Optional Compose profiles accepted by both deployer frontends.
-pub const GUI_MODULES: &[&str] = &["operations", "mysql", "control", "nats", "kafka", "extended", "traccar", "transcription"];
+pub const GUI_MODULES: &[&str] = &["operations", "traccar", "transcription", "nats", "kafka", "extended", "pusher", "sqs", "mysql"];
 
 #[derive(Clone, Debug)]
 pub struct GuiGenerateRequest {
@@ -875,7 +882,7 @@ fn run(options: Options) -> Result<(), String> {
             Ok(())
         }
         "list" => {
-            println!("develop\nhomologation\nproduction\ncanonical\ndockge\ncloudpanel");
+            println!("develop\ncanary\nhomologation\nproduction\ncanonical\ndockge\ncloudpanel");
             println!("modulos: {}", MODULE_ORDER.join(", "));
             Ok(())
         }
