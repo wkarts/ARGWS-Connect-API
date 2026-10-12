@@ -15,12 +15,12 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 CHANNELS = ('develop', 'production')
 FULL_STACK_DEFAULTS = {
-    'COMPOSE_PROFILES': 'operations,mysql',
+    'COMPOSE_PROFILES': 'operations',
     'OPERATIONS_ENABLED': 'true',
     'NATS_ENABLED': 'false',
     'KAFKA_ENABLED': 'false',
     'KAFKA_AUTO_CREATE_TOPICS': 'false',
-    'MYSQL_SERVICE_ENABLED': 'true',
+    'MYSQL_SERVICE_ENABLED': 'false',
     'TRACCAR_ENABLED': 'false',
     'TRACCAR_MODE': 'disabled',
     'TRACCAR_REPLICAS': '0',
@@ -142,7 +142,7 @@ controlador e não podem ser interrompidos por ele.
 
 Nenhum envio/recebimento, áudio, vídeo, PTT, chamada ou provider depende do ASR.
 
-Instalações novas iniciam PostgreSQL e MySQL como infraestrutura, além de `operations`. Kafka, ZooKeeper, NATS e Traccar continuam disponíveis por perfis opcionais.
+Instalações PostgreSQL novas iniciam somente o banco PostgreSQL e `operations`. MySQL continua disponível como provedor alternativo no perfil `mysql`; Kafka, ZooKeeper, NATS e Traccar permanecem opcionais.
 Para habilitar fala, acrescente `transcription` quando necessário e configure
 `SPEECH_ENABLED`, `TRANSCRIPTION_ENABLED`, `DICTATION_ENABLED` e
 `MANAGER_FEATURE_TRANSCRIPTION` explicitamente, e provisione o modelo nativo com checksum.
