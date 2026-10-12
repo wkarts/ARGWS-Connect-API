@@ -192,28 +192,28 @@ export class SqsController extends EventController implements EventControllerInt
         this.inflightDeliveries++;
         try {
           this.sqs.sendMessage(params, (err) => {
-          this.inflightDeliveries = Math.max(0, this.inflightDeliveries - 1);
-          if (err) {
-            this.logger.error({
-              local: `${origin}.sendData-SQS`,
-              params: JSON.stringify(message),
-              sqsUrl: sqsUrl,
-              message: err?.message,
-              hostName: err?.hostname,
-              code: err?.code,
-              stack: err?.stack,
-              name: err?.name,
-              url: queueName,
-              server_url: serverUrl,
-            });
-          } else if (configService.get<Log>('LOG').LEVEL.includes('WEBHOOKS')) {
-            const logData = {
-              local: `${origin}.sendData-SQS`,
-              ...message,
-            };
+            this.inflightDeliveries = Math.max(0, this.inflightDeliveries - 1);
+            if (err) {
+              this.logger.error({
+                local: `${origin}.sendData-SQS`,
+                params: JSON.stringify(message),
+                sqsUrl: sqsUrl,
+                message: err?.message,
+                hostName: err?.hostname,
+                code: err?.code,
+                stack: err?.stack,
+                name: err?.name,
+                url: queueName,
+                server_url: serverUrl,
+              });
+            } else if (configService.get<Log>('LOG').LEVEL.includes('WEBHOOKS')) {
+              const logData = {
+                local: `${origin}.sendData-SQS`,
+                ...message,
+              };
 
-            this.logger.log(logData);
-          }
+              this.logger.log(logData);
+            }
           });
         } catch (error) {
           this.inflightDeliveries = Math.max(0, this.inflightDeliveries - 1);
