@@ -8,7 +8,7 @@ Os workers anteriores não integram mais os manifests, imagens ou dependências 
 O perfil `transcription` é opcional e não é incluído por padrão.
 Nenhum envio/recebimento, áudio, vídeo, PTT, chamada ou provider depende do ASR.
 
-A instalação nova habilita somente `operations` por padrão. Kafka, ZooKeeper, NATS, MySQL alternativo e Traccar continuam disponíveis por perfis opcionais.
+Instalações novas iniciam PostgreSQL e MySQL como infraestrutura, além de `operations`. Kafka, ZooKeeper, NATS e Traccar continuam disponíveis por perfis opcionais.
 Para habilitar fala, acrescente `transcription` quando necessário e configure
 `SPEECH_ENABLED`, `TRANSCRIPTION_ENABLED`, `DICTATION_ENABLED` e
 `MANAGER_FEATURE_TRANSCRIPTION` explicitamente, e provisione o modelo nativo com checksum.
