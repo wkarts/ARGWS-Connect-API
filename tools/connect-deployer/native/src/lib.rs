@@ -389,38 +389,100 @@ fn template(flavor: &str) -> Result<(&'static str, &'static str, &'static str), 
         })
 }
 
-/// Compact only newly generated stacks. An imported .env remains byte-compatible.
-fn compact_manager_bootstrap_env(env_text: String, modules: &[String], options: &Options) -> String {
-    if options.from_env.is_some() {
+/// Fresh deployments are concise. Imported .env keeps every existing secret
+/// and unknown parameter so rollback remains possible.
+fn compact_new_env(env_text: String, options: &Options) -> String {
+    if options.from_env.is_some() || options.import_dir.is_some() {
         return env_text;
     }
-    let optional = [
+    let optional_off = [
         "PUSHER_ENABLED", "SQS_ENABLED", "NATS_ENABLED", "KAFKA_ENABLED",
-        "TRACCAR_ENABLED", "TRACCAR_MODE", "TRANSCRIPTION_ENABLED",
-        "SPEECH_ENABLED", "DICTATION_ENABLED", "MANAGER_FEATURE_TRANSCRIPTION",
-        "MYSQL_SERVICE_ENABLED", "SERVICE_CONTROL_URL", "SERVICE_CONTROL_IMAGE",
-        "SERVICE_CONTROL_STACK_HOST_PATH", "SERVICE_CONTROL_TOKEN",
+        "MYSQL_SERVICE_ENABLED", "KAFKA_AUTO_CREATE_TOPICS",
     ];
-    let explicit: HashSet<&str> = options.sets.iter().filter_map(|value| value.split_once('=').map(|(key, _)| key)).collect();
-    let control = modules.iter().any(|value| value == "control");
+    let explicit: HashSet<&str> = options.sets.iter().filter_map(|line| line.split_once('=').map(|(k, _)| k)).collect();
     let filtered = env_text.lines().filter(|line| {
-        let Some((key, value)) = line.split_once('=') else { return true };
-        if !optional.contains(&key) || explicit.contains(key) { return true }
-        if key.starts_with("SERVICE_CONTROL_") { return control }
-        value != "false" && value != "disabled"
+        let Some((key,value)) = line.split_once('=') else { return true };
+        if explicit.contains(key) { return true }
+        if key.starts_with("SERVICE_CONTROL_") { return false }
+        !(optional_off.contains(&key) && value == "false")
     }).collect::<Vec<_>>().join("\n");
     if env_text.ends_with('\n') { filtered + "\n" } else { filtered }
 }
 
+fn detect_flavor(env_text: &str) -> Option<&'static str> {
+    let env = parse_env(env_text);
+    let project = env.get("COMPOSE_PROJECT_NAME").to_lowercase();
+    let server_url = env.get("SERVER_URL").to_lowercase();
+    let image = env.get("ARGWS_CONNECT_API_IMAGE");
+    if project.contains("canary") || server_url.contains("canary.") { return Some("canary") }
+    if project.contains("homolog") { return Some("homologation") }
+    if project.contains("canonical") || image.split(':').next_back().is_some_and(|tag|
+        tag.split('.').count() == 3 && tag.chars().next().is_some_and(|c| c.is_ascii_digit()))
+    { return Some("canonical") }
+    if project.contains("develop") || server_url.contains("d.api.connect.") { return Some("develop") }
+    if project.contains("production") || project.contains("fersoft") || server_url.contains("api.connect.")
+    { return Some("production") }
+    None
+}
+
+fn imported_compose_file(directory: &Path) -> Result<PathBuf, String> {
+    let paths = ["compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"]
+        .iter().map(|name| directory.join(name))
+        .filter(|candidate| candidate.is_file())
+        .collect::<Vec<_>>();
+    if paths.len() != 1 { return Err("A pasta deve conter exatamente um Compose reconhecido.".into()) }
+    Ok(paths[0].clone())
+}
+
+fn without_retired_controller(compose: String) -> String {
+    let mut lines = compose.lines().map(|line| line.to_string()).collect::<Vec<_>>();
+    if let Some(start) = lines.iter().position(|line|
+        line.starts_with("  service-control") && line.ends_with(':') && !line.starts_with("    ")) {
+        let stop = (start + 1..lines.len()).find(|&index| {
+            let line = lines[index].as_str();
+            (line.starts_with("  ") && !line.starts_with("    ") && line.ends_with(':')
+              && !line.starts_with("  #"))
+             || (!line.starts_with(' ') && line.ends_with(':'))
+        }).unwrap_or(lines.len());
+        lines.drain(start..stop);
+    }
+    lines.retain(|line| !line.trim_start().starts_with("SERVICE_CONTROL_URL:")
+        && !line.trim_start().starts_with("SERVICE_CONTROL_TOKEN:"));
+    let mut result = lines.join("\n");
+    if compose.ends_with('\n') { result.push('\n') }
+    result
+}
+
 fn build(options: &Options) -> Result<BuildResult, String> {
-    let flavor = options.flavor.clone().unwrap_or_else(|| "develop".to_string());
-    let (channel, compose, template_env) = template(&flavor)?;
-    let env_text = match &options.from_env {
-        Some(path) => fs::read_to_string(path).map_err(|error| format!("nao foi possivel ler {path}: {error}"))?,
-        None => template_env.to_string(),
+    let import_dir = options.import_dir.as_deref().map(PathBuf::from);
+    let env_source = options.from_env.as_ref().map(PathBuf::from)
+        .or_else(|| import_dir.as_ref().map(|dir| dir.join(".env")));
+    let compose_source = options.from_compose.as_ref().map(PathBuf::from)
+        .or_else(|| import_dir.as_deref().map(imported_compose_file).transpose().ok().flatten());
+    if compose_source.is_some() && env_source.is_none() {
+        return Err("Importar Compose exige --from-env ou --import-dir".into());
+    }
+    let imported_env = env_source.as_deref()
+        .map(fs::read_to_string).transpose()
+        .map_err(|error| format!("nao foi possivel importar .env: {error}"))?;
+    let flavor = options.flavor.clone()
+        .or_else(|| imported_env.as_deref().and_then(detect_flavor).map(str::to_owned))
+        .or_else(|| if imported_env.is_none() { Some("develop".to_owned()) } else { None })
+        .ok_or("Nao foi possivel identificar o flavor da instalacao; informe --flavor")?;
+    let (channel, template_compose, template_env) = template(&flavor)?;
+    let env_text = imported_env.unwrap_or_else(|| template_env.to_owned());
+    let compose = match compose_source {
+        Some(source) => without_retired_controller(fs::read_to_string(&source)
+            .map_err(|error| format!("nao foi possivel ler Compose {}: {error}",source.display()))?),
+        None => template_compose.to_owned(),
     };
+    let imported = options.from_env.is_some() || import_dir.is_some() || options.from_compose.is_some();
     let mut values = parse_env(&env_text);
-    let selected_profiles = values.get("COMPOSE_PROFILES");
+    let selected_profiles = [
+        values.get("COMPOSE_PROFILES"),
+        if values.get("PUSHER_ENABLED") == "true" { "pusher".into() } else { String::new() },
+        if values.get("SQS_ENABLED") == "true" { "sqs".into() } else { String::new() },
+    ].into_iter().filter(|value| !value.is_empty()).collect::<Vec<_>>().join(",");
     let modules = parse_modules(options.modules.as_deref().or(Some(selected_profiles.as_str())))?;
     let profiles = compose_profiles(&modules);
     let mut generated = Vec::new();
