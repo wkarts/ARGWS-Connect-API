@@ -457,8 +457,13 @@ fn build(options: &Options) -> Result<BuildResult, String> {
     let import_dir = options.import_dir.as_deref().map(PathBuf::from);
     let env_source = options.from_env.as_ref().map(PathBuf::from)
         .or_else(|| import_dir.as_ref().map(|dir| dir.join(".env")));
-    let compose_source = options.from_compose.as_ref().map(PathBuf::from)
-        .or_else(|| import_dir.as_deref().map(imported_compose_file).transpose().ok().flatten());
+    let compose_source = if let Some(file) = &options.from_compose {
+        Some(PathBuf::from(file))
+    } else if let Some(directory) = import_dir.as_deref() {
+        Some(imported_compose_file(directory)?)
+    } else {
+        None
+    };
     if compose_source.is_some() && env_source.is_none() {
         return Err("Importar Compose exige --from-env ou --import-dir".into());
     }
@@ -492,6 +497,8 @@ fn build(options: &Options) -> Result<BuildResult, String> {
     values.set("NATS_ENABLED", if modules.iter().any(|item| item == "nats") { "true" } else { "false" });
     values.set("KAFKA_ENABLED", if modules.iter().any(|item| item == "kafka") { "true" } else { "false" });
     values.set("MYSQL_SERVICE_ENABLED", if modules.iter().any(|item| item == "mysql") { "true" } else { "false" });
+    values.set("PUSHER_ENABLED", if modules.iter().any(|item| item == "pusher") { "true" } else { "false" });
+    values.set("SQS_ENABLED", if modules.iter().any(|item| item == "sqs") { "true" } else { "false" });
     values.set("TRACCAR_ENABLED", if modules.iter().any(|item| item == "traccar") { "true" } else { "false" });
     values.set("TRACCAR_MODE", if modules.iter().any(|item| item == "traccar") { "internal" } else { "disabled" });
     let transcription = modules.iter().any(|item| item == "transcription");
@@ -504,7 +511,7 @@ fn build(options: &Options) -> Result<BuildResult, String> {
     }
     // Only the optional native service is emitted; discard old executor tuning.
     let obsolete = ["SPEECH_WORKER_MODE", "SPEECH_WORKER_CONCURRENCY", "TRANSCRIPTION_WORKER_CONCURRENCY", "SPEECH_TRANSCRIPTION_REPLICAS", "SPEECH_DICTATION_REPLICAS", "DICTATION_WORKER_CONCURRENCY", "ARGWS_CONNECT_TRANSCRIPTION_WORKER_IMAGE", "SPEECH_WORKER_MEMORY", "SPEECH_WORKER_CPUS", "TRANSCRIPTION_WORKER_MEMORY", "TRANSCRIPTION_WORKER_CPUS", "TRANSCRIPTION_WORKER_TMPFS_SIZE", "SPEECH_SYNC_MODEL_CACHE", "TRANSCRIPTION_MODEL_STORAGE_PREFIX", "TRANSCRIPTION_MODEL_CACHE_DIR"];
-    values.entries.retain(|(key, _)| !obsolete.contains(&key.as_str()));
+    if !imported { values.entries.retain(|(key, _)| !obsolete.contains(&key.as_str())); }
     // Preserve a custom private bucket; empty delegates to the runtime default.
     let speech_bucket = values.get("SPEECH_S3_BUCKET_NAME");
     values.set("SPEECH_S3_BUCKET_NAME", speech_bucket);
@@ -520,18 +527,6 @@ fn build(options: &Options) -> Result<BuildResult, String> {
     if let Some(value) = &options.traccar_admin_email {
         values.set("TRACCAR_ADMIN_EMAIL", value.clone());
     }
-    #[cfg(target_os = "linux")]
-    if modules.iter().any(|item| item == "control") && values.get("SERVICE_CONTROL_STACK_HOST_PATH").is_empty() {
-        if let Some(output) = &options.output {
-            let candidate = Path::new(output);
-            if candidate.is_absolute() {
-                values.set("SERVICE_CONTROL_STACK_HOST_PATH", candidate.to_string_lossy().to_string());
-            } else if let Ok(absolute) = env::current_dir().map(|cwd| cwd.join(candidate)) {
-                values.set("SERVICE_CONTROL_STACK_HOST_PATH", absolute.to_string_lossy().to_string());
-            }
-        }
-    }
-
     shared_secret(&mut values, &["S3_SECRET_KEY", "MINIO_ROOT_PASSWORD"], &mut generated)?;
     shared_secret(&mut values, &["POSTGRES_PASSWORD"], &mut generated)?;
     shared_secret(&mut values, &["REDIS_PASSWORD"], &mut generated)?;
@@ -539,9 +534,6 @@ fn build(options: &Options) -> Result<BuildResult, String> {
     for key in SECRET_KEYS {
         let key = *key;
         if key == "OPERATIONS_INTERNAL_TOKEN" && !modules.iter().any(|item| item == "operations") {
-            continue;
-        }
-        if key == "SERVICE_CONTROL_TOKEN" && !modules.iter().any(|item| item == "control") {
             continue;
         }
         if key == "TRACCAR_ADMIN_PASSWORD" || key == "TRACCAR_DATABASE_PASSWORD" {
@@ -553,7 +545,7 @@ fn build(options: &Options) -> Result<BuildResult, String> {
         }
     }
 
-    if options.from_env.is_none() {
+    if !imported {
         for key in ["TRACCAR_ADMIN_PASSWORD", "TRACCAR_DATABASE_PASSWORD"] {
             if is_placeholder(&values.get(key)) {
                 values.set(key, secret()?);
@@ -562,7 +554,8 @@ fn build(options: &Options) -> Result<BuildResult, String> {
         }
     }
 
-    let traccar_auth = options.traccar_auth.as_deref().unwrap_or("credentials");
+    let traccar_auth = options.traccar_auth.as_deref()
+        .unwrap_or(if imported && !values.get("TRACCAR_TOKEN").is_empty() { "token" } else { "credentials" });
     if !matches!(traccar_auth, "credentials" | "token") {
         return Err("--traccar-auth deve ser credentials ou token".to_string());
     }
@@ -593,9 +586,7 @@ fn build(options: &Options) -> Result<BuildResult, String> {
             }
             values.set("TRACCAR_TOKEN", token);
         }
-    } else {
-        values.set("TRACCAR_TOKEN", "");
-    }
+    } // Disabled Traccar retains its token/credentials for safe later reactivation.
 
     let postgres_password = values.get("POSTGRES_PASSWORD");
     let redis_password = values.get("REDIS_PASSWORD");
@@ -627,16 +618,15 @@ fn build(options: &Options) -> Result<BuildResult, String> {
         return Err("TRACCAR_TOKEN nao pode reutilizar AUTHENTICATION_API_KEY; sao credenciais diferentes".to_string());
     }
 
-    values.entries.retain(|(key, _)| !obsolete.contains(&key.as_str()));
-    let mut clean_env = env_text.lines().filter(|line| !obsolete.contains(&line.trim().split('=').next().unwrap_or(""))).collect::<Vec<_>>().join("\n");
-    if env_text.ends_with('\n') { clean_env.push('\n'); }
-    let final_env = compact_manager_bootstrap_env(set_env(&clean_env, &values), &modules, options);
-    // Source CloudPanel templates use docker-compose.yml, while the package
-    // produced by both deployers always contains compose.yaml.
-    let generated_compose = compose
-        .replace("SERVICE_CONTROL_COMPOSE_FILE: docker-compose.yml", "SERVICE_CONTROL_COMPOSE_FILE: compose.yaml")
-        .replace("SERVICE_CONTROL_COMPOSE_FILE: docker-compose.dev.yaml", "SERVICE_CONTROL_COMPOSE_FILE: compose.yaml")
-        .replace("SERVICE_CONTROL_COMPOSE_FILE: docker-compose.yaml", "SERVICE_CONTROL_COMPOSE_FILE: compose.yaml");
+    if !imported { values.entries.retain(|(key, _)| !obsolete.contains(&key.as_str())); }
+    let mut clean_env = if imported {
+        env_text.clone()
+    } else {
+        env_text.lines().filter(|line| !obsolete.contains(&line.trim().split('=').next().unwrap_or(""))).collect::<Vec<_>>().join("\n")
+    };
+    if !imported && env_text.ends_with('\n') { clean_env.push('\n'); }
+    let final_env = compact_new_env(set_env(&clean_env, &values), options);
+    let generated_compose = compose;
     validate(&generated_compose, &final_env, &modules, &flavor)?;
     Ok(BuildResult {
         flavor,
@@ -678,9 +668,6 @@ fn validate(compose: &str, env_text: &str, modules: &[String], flavor: &str) -> 
     ];
     if modules.iter().any(|item| item == "mysql") {
         required.extend(["MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD"]);
-    }
-    if modules.iter().any(|item| item == "control") {
-        required.extend(["SERVICE_CONTROL_TOKEN", "SERVICE_CONTROL_STACK_HOST_PATH"]);
     }
     if modules.iter().any(|item| item == "operations") {
         required.push("OPERATIONS_INTERNAL_TOKEN");
