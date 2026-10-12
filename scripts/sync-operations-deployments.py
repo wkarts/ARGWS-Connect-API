@@ -12,11 +12,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV_KEYS = {
-    'COMPOSE_PROFILES': 'operations',
+    'COMPOSE_PROFILES': 'operations,mysql',
     'OPERATIONS_ENABLED': 'true',
     'NATS_ENABLED': 'false',
     'KAFKA_ENABLED': 'false',
-    'MYSQL_SERVICE_ENABLED': 'false',
+    'MYSQL_SERVICE_ENABLED': 'true',
     'OPERATIONS_AGENT_URL': 'http://operations:8092',
     'OPERATIONS_INTERNAL_TOKEN': 'CHANGE_ME_OPERATIONS_INTERNAL_TOKEN',
     'ARGWS_CONNECT_OPERATIONS_DATA_PATH': './volumes/operations',
