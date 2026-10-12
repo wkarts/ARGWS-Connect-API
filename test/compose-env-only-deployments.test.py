@@ -78,8 +78,18 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
             'traccar-bootstrap-fersoft-connect-production', 'volume-init-fersoft-connect-production',
             'mysql-volume-init-fersoft-connect-production',
             'transcription-service-fersoft-connect-production',
+            'service-control-fersoft-connect-production',
         }
         self.assertEqual(set(services), expected)
+        controller = services['service-control-fersoft-connect-production']
+        self.assertEqual(controller['profiles'], ['control'])
+        self.assertFalse(controller.get('ports'))
+        self.assertTrue(controller['read_only'])
+        self.assertIn('ALL', controller['cap_drop'])
+        self.assertTrue(any('/var/run/docker.sock' in str(volume) for volume in controller['volumes']))
+        self.assertFalse(any('/var/run/docker.sock' in str(volume)
+                             for volume in services['api-fersoft-connect-production']['volumes']))
+
         # Optional engines remain shipped, with explicit Compose profiles.
         optional_profiles = {
             'nats': ['nats', 'extended'],
