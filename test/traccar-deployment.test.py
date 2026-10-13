@@ -132,7 +132,7 @@ class TraccarDeployment(unittest.TestCase):
    for forbidden in ('DROP DATABASE','DROP ROLE','ALTER ROLE traccar PASSWORD','rm -rf'):
     self.assertNotIn(forbidden,command,path)
    self.assertTrue(any('traccar-postgres' in str(item) for item in db['volumes']),path)
-   trackers=[(n,s) for n,s in services.items() if n.startswith('traccar-') and not n.startswith(('traccar-postgres','traccar-db-prepare','traccar-bootstrap'))]
+   trackers=[(n,s) for n,s in services.items() if n.startswith('traccar') and not n.startswith(('traccar-postgres','traccar-db-prepare','traccar-bootstrap'))]
    self.assertEqual(len(trackers),1,path)
    tracker=trackers[0][1]
    self.assertEqual(tracker['depends_on'][prepare_name]['condition'],'service_completed_successfully',path)
