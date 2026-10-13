@@ -112,8 +112,6 @@ services:
     env_file:
     - .env
     environment:
-      SERVICE_CONTROL_TOKEN: ${SERVICE_CONTROL_TOKEN:-}
-      SERVICE_CONTROL_URL: ${SERVICE_CONTROL_URL:-http://service-control:8787}
       SPEECH_ENGINE: ${SPEECH_ENGINE:-whisper.cpp}
       SPEECH_S3_BUCKET_NAME: ${SPEECH_S3_BUCKET_NAME:-}
       SPEECH_ENABLED: ${SPEECH_ENABLED:-${TRANSCRIPTION_ENABLED:-false}}
@@ -205,56 +203,6 @@ services:
       timeout: 5s
       retries: 10
       start_period: 60s
-    logging:
-      driver: json-file
-      options:
-        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
-        max-file: ${DOCKER_LOG_MAX_FILE:-5}
-  service-control-fersoft-connect-production:
-    profiles:
-    - control
-    image: ${SERVICE_CONTROL_IMAGE:-ghcr.io/wkarts/argws-connect-service-control:main}
-    pull_policy: always
-    container_name: service-control-fersoft-connect-production
-    restart: unless-stopped
-    init: true
-    read_only: true
-    tmpfs:
-    - /tmp:size=16m
-    cap_drop:
-    - ALL
-    security_opt:
-    - no-new-privileges:true
-    mem_limit: 256m
-    cpus: '0.40'
-    pids_limit: 64
-    environment:
-      SERVICE_CONTROL_PROJECT: ${COMPOSE_PROJECT_NAME:-fersoft-connect-production}
-      SERVICE_CONTROL_TRACCAR_DATABASE_MODE: ${TRACCAR_DATABASE_MODE:-dedicated}
-      SERVICE_CONTROL_STACK_HOST_PATH: ${SERVICE_CONTROL_STACK_HOST_PATH:-}
-      SERVICE_CONTROL_COMPOSE_DIR: ${SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}
-      SERVICE_CONTROL_COMPOSE_FILE: compose.yaml
-      SERVICE_CONTROL_PORT: '8787'
-      SERVICE_CONTROL_TOKEN: ${SERVICE_CONTROL_TOKEN:-}
-    volumes:
-    - /var/run/docker.sock:/var/run/docker.sock
-    - ${SERVICE_CONTROL_STACK_HOST_PATH:-.}:${SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}:ro
-    expose:
-    - '8787'
-    networks:
-      fersoft-connect-production-net:
-        aliases:
-        - service-control
-    healthcheck:
-      test:
-      - CMD
-      - node
-      - -e
-      - fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
     logging:
       driver: json-file
       options:
@@ -787,23 +735,39 @@ services:
     - /bin/sh
     - -ec
     command:
-    - "node - <<'NODE'\n  'use strict';\n  // Internal-only one-time bootstrap. Never resets users or changes existing passwords.\n\
-      \  const root = process.env.TRACCAR_INTERNAL_URL || 'http://traccar:8082';\n  const email = process.env.TRACCAR_ADMIN_EMAIL;\n\
-      \  const password = process.env.TRACCAR_ADMIN_PASSWORD;\n  async function main() {\n    if (!email || !password || password.length\
-      \ < 32) throw new Error('Segredos Traccar nao preparados.');\n    let cookie = '';\n    async function request(path,\
-      \ method='GET', data, form=false) {\n      const response = await fetch(root+path, { method, redirect:'error', signal:AbortSignal.timeout(15000),\n\
-      \        headers:{ ...(cookie?{Cookie:cookie}:{}), ...(data?{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'}:{})\
-      \ },\n        body:data ? form ? new URLSearchParams(data).toString() : JSON.stringify(data) : undefined });\n     \
-      \ if(!response.ok) throw new Error('Traccar bootstrap recusado (HTTP '+response.status+').');\n      const set = response.headers.getSetCookie().map(x=>x.split(';')[0]).find(x=>x.startsWith('JSESSIONID='));\
-      \ if(set) cookie=set;\n      return response.status===204?null:response.json();\n    }\n    let server;\n    for(let\
-      \ n=0;n<40;n++) {try {server=await request('/api/server');break;}catch {if(n===39)throw new Error('Traccar indisponivel\
-      \ no bootstrap.');await new Promise(r=>setTimeout(r,3000));}}\n    if(server.newServer===true) await request('/api/users','POST',{name:'Connect\
-      \ internal service',email,password});\n    await request('/api/session','POST',{email,password},true);\n    server=await\
-      \ request('/api/server');\n    if(server.registration) await request('/api/server','PUT',{...server,registration:false});\n\
-      \    console.log('Traccar interno validado. Registro publico desabilitado; credenciais existentes preservadas.');\n\
-      \  }\n  main().catch(()=>{console.error('Falha ao preparar Traccar. Verifique os segredos sem apagar usuarios/volumes.\
-      \ A API principal nao depende deste bootstrap.');process.exitCode=1;});\nNODE\ntouch /tmp/traccar-bootstrap-ready\n\
-      exec tail -f /dev/null\n"
+    - "node - <<'NODE'\n  'use strict';\n  // Internal-only bootstrap. Reuses existing administrators; never resets a\n  //\
+      \ password, changes existing users, or enables public registration.\n  const root = process.env.TRACCAR_INTERNAL_URL\
+      \ || 'http://traccar:8082';\n  const email = process.env.TRACCAR_ADMIN_EMAIL;\n  const password = process.env.TRACCAR_ADMIN_PASSWORD;\n\
+      \n  async function main() {\n    if (!email || !password || password.length < 32) {\n      throw new Error('Traccar\
+      \ requires provisioned independent administrator credentials.');\n    }\n    let cookie = '';\n\n    async function\
+      \ request(path, method = 'GET', data, form = false) {\n      const response = await fetch(root + path, {\n        method,\n\
+      \        redirect: 'error',\n        signal: AbortSignal.timeout(15000),\n        headers: {\n          ...(cookie ?\
+      \ { Cookie: cookie } : {}),\n          ...(data ? { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json'\
+      \ } : {}),\n        },\n        body: data ? (form ? new URLSearchParams(data).toString() : JSON.stringify(data)) :\
+      \ undefined,\n      });\n      const setCookies = typeof response.headers.getSetCookie === 'function'\n        ? response.headers.getSetCookie()\n\
+      \        : [response.headers.get('set-cookie') || ''];\n      const session = setCookies\n        .map((entry) => entry.split(';')[0])\n\
+      \        .find((entry) => entry.startsWith('JSESSIONID='));\n      if (session) cookie = session;\n      if (!response.ok)\
+      \ {\n        const error = new Error('Traccar bootstrap rejected HTTP ' + response.status);\n        error.status =\
+      \ response.status;\n        throw error;\n      }\n      return response.status === 204 ? null : response.json();\n\
+      \    }\n\n    async function serverInformation() {\n      // Anonymous /api/server is available on the initial onboarding\
+      \ path.\n      // An installed Traccar may require a valid session for the same endpoint.\n      return request('/api/server');\n\
+      \    }\n\n    let authenticated = false;\n    let initialStatus = 0;\n    for (let n = 0; n < 40; n++) {\n      try\
+      \ {\n        await request('/api/session', 'POST', { email, password }, true);\n        authenticated = true;\n    \
+      \    break;\n      } catch (error) {\n        initialStatus = error.status || 0;\n        if ([400, 401, 403].includes(initialStatus))\
+      \ break;\n        if (n === 39) throw new Error('Traccar is unavailable after the bounded initialization retry.');\n\
+      \        await new Promise((resolve) => setTimeout(resolve, 3000));\n      }\n    }\n\n    if (!authenticated) {\n \
+      \     let state;\n      try {\n        state = await serverInformation();\n      } catch {\n        throw new Error('Traccar\
+      \ refused existing administrator credentials; preserve users and data.');\n      }\n      if (state?.newServer !== true)\
+      \ {\n        throw new Error('Traccar already initialized with different credentials; no user was modified.');\n   \
+      \   }\n      // Only the documented first-run state authorizes creating the initial user.\n      await request('/api/users',\
+      \ 'POST', { name: 'Connect internal service', email, password });\n      cookie = '';\n      await request('/api/session',\
+      \ 'POST', { email, password }, true);\n    }\n\n    const server = await serverInformation();\n    if (server?.newServer\
+      \ === true) {\n      throw new Error('Traccar did not complete its initial account registration.');\n    }\n    if (server?.registration)\
+      \ {\n      await request('/api/server', 'PUT', { ...server, registration: false });\n    }\n    console.log('Traccar\
+      \ interno validado. Administrador autenticado, sem modificar usuários ou credenciais existentes.');\n  }\n\n  main().catch((error)\
+      \ => {\n    // No passwords or cookies in logs, but retain the failure category.\n    console.error('Traccar bootstrap\
+      \ failed:', error instanceof Error ? error.message : 'unknown error');\n    process.exitCode = 1;\n  });\nNODE\ntouch\
+      \ /tmp/traccar-bootstrap-ready\nexec tail -f /dev/null\n"
     environment:
       TRACCAR_INTERNAL_URL: http://traccar:8082
       TRACCAR_ADMIN_EMAIL: ${TRACCAR_ADMIN_EMAIL:-connect-admin@localhost.invalid}

@@ -331,25 +331,6 @@ export type WhatsAppCall = {
   raw?: any
 }
 
-export type OptionalServiceId = 'traccar' | 'pusher' | 'sqs' | 'kafka' | 'nats' | 'transcription'
-export type OptionalServiceItem = {
-  id: OptionalServiceId
-  title: string
-  description: string
-  configured: boolean
-  enabled: boolean
-  version: number
-  manageable: boolean
-  canSchedule: boolean
-  kind: 'container' | 'integration'
-  usageCount: number
-  pendingDisable: boolean
-  status: 'active' | 'inactive' | 'degraded' | 'unmanaged'
-  healthy: boolean | null
-  components: Array<{ name: string; state: string; health: string | null }>
-  warnings: string[]
-}
-
 export type IntegrationKey = 'n8n' | 'typebot' | 'dify' | 'flowise' | 'openai' | 'connectAI' | 'connectBot'
 export type InstanceConfigKey = 'settings' | 'proxy' | 'webhook' | 'websocket' | 'rabbitmq' | 'nats' | 'sqs' | 'kafka' | 'pusher' | 'chatwoot'
 

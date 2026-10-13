@@ -20,9 +20,6 @@ ENV_KEYS = {
     'OPERATIONS_AGENT_URL': 'http://operations:8092',
     'OPERATIONS_INTERNAL_TOKEN': 'CHANGE_ME_OPERATIONS_INTERNAL_TOKEN',
     'ARGWS_CONNECT_OPERATIONS_DATA_PATH': './volumes/operations',
-    'SERVICE_CONTROL_URL': 'http://service-control:8787',
-    'SERVICE_CONTROL_TOKEN': '',
-    'SERVICE_CONTROL_STACK_HOST_PATH': '',
     'OPERATIONS_HOT_DAYS': '3',
     'OPERATIONS_RETENTION_DAYS': '90',
 }
@@ -30,6 +27,7 @@ CASES = [
     ('docker-compose.yaml', 'api', 'operations', 'argws-connect-net', 'latest', True),
     ('docker-compose.dev.yaml', 'api', 'operations', 'argws-connect-dev-net', 'develop', False),
     ('deploy/develop/compose.yaml', 'api-argws-connect-develop', 'operations-argws-connect-develop', 'argws-connect-develop-net', 'develop', True),
+    ('deploy/canary/compose.yaml', 'api-argws-connect-canary', 'operations-argws-connect-canary', 'argws-connect-canary-net', 'develop', True),
     ('deploy/production/compose.yaml', 'api-argws-connect-production', 'operations-argws-connect-production', 'argws-connect-production-net', 'latest', True),
     ('deploy/homologation/compose.yaml', 'api', 'operations', 'argws-connect-net', 'develop', True),
     ('deploy/cloudpanel/docker-compose.yml', 'api', 'operations', 'argws-connect-net', 'latest', True),
@@ -39,6 +37,7 @@ COMPOSE_ONLY_CASES = ['deploy/canonical/compose.yaml']
 VOLUME_CASES = [
     ('.', 'docker-compose.yaml'),
     ('deploy/develop', 'compose.yaml'),
+    ('deploy/canary', 'compose.yaml'),
     ('deploy/production', 'compose.yaml'),
     ('deploy/homologation', 'compose.yaml'),
     ('deploy/canonical', 'compose.yaml'),
@@ -49,6 +48,7 @@ MYSQL_CASES = [
     ('docker-compose.yaml', 'api', 'argws-connect-net'),
     ('docker-compose.dev.yaml', 'api', 'argws-connect-dev-net'),
     ('deploy/develop/compose.yaml', 'api-argws-connect-develop', 'argws-connect-develop-net'),
+    ('deploy/canary/compose.yaml', 'api-argws-connect-canary', 'argws-connect-canary-net'),
     ('deploy/production/compose.yaml', 'api-argws-connect-production', 'argws-connect-production-net'),
     ('deploy/canonical/compose.yaml', 'api-argws-connect-canonical', 'argws-connect-canonical-net'),
     ('deploy/homologation/compose.yaml', 'api', 'argws-connect-net'),
@@ -159,70 +159,19 @@ def compose_text(text, api, agent, network, image, full):
 
 
 
-def ensure_service_controller(text, api, network, compose_path):
-    """Compose-only opt-in control service, with no host-installed runtime."""
-    suffix = api[4:] if api.startswith('api-') else ''
-    name = 'service-control' + ('-' + suffix if suffix else '')
-    file_name = Path(compose_path).name
-    project_match = re.search(r'^name:\s*\$\{COMPOSE_PROJECT_NAME:-([^}]+)\}', text, re.M)
-    default_project = project_match.group(1) if project_match else 'argws-connect-api'
-    channel = 'develop' if ('develop' in compose_path or 'homologation' in compose_path or compose_path.endswith('.dev.yaml')) else 'main'
-    _, _, api_block = section(text, api)
-    api_block = environment(api_block, {
-        'SERVICE_CONTROL_URL': '${SERVICE_CONTROL_URL:-http://service-control:8787}',
-        'SERVICE_CONTROL_TOKEN': '${SERVICE_CONTROL_TOKEN:-}',
-    })
-    # Remove the legacy host systemd socket mount from the API container.
-    api_block = re.sub(
-        r'^[ \t]*- \$\{ARGWS_CONNECT_SERVICE_CONTROL_DATA_PATH[^\n]*:/run/connect-service-control:ro\n',
-        '', api_block, flags=re.M,
+def without_deprecated_controller(text):
+    """Remove only the retired Compose service and its API env wiring.
+
+    No unrelated service, data volume, or dependency is modified.
+    """
+    text = re.sub(
+        r'(?ms)^  service-control(?:-[a-z0-9_-]+)?:\n.*?'
+        r'(?=^  [a-zA-Z][a-zA-Z0-9_.-]*:\n|^[a-zA-Z][^\n]*:\n|\Z)',
+        '', text,
     )
-    text = replace_service(text, api, api_block)
-    container_name = f'    container_name: {name}\n' if suffix else ''
-    template = f'''  {name}:
-    profiles: ["control"]
-    image: ${{SERVICE_CONTROL_IMAGE:-ghcr.io/wkarts/argws-connect-service-control:{channel}}}
-    pull_policy: always
-{container_name}    restart: unless-stopped
-    init: true
-    read_only: true
-    tmpfs: ["/tmp:size=16m"]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    mem_limit: 256m
-    cpus: "0.40"
-    pids_limit: 64
-    environment:
-      SERVICE_CONTROL_PROJECT: ${{COMPOSE_PROJECT_NAME:-{default_project}}}
-      SERVICE_CONTROL_TRACCAR_DATABASE_MODE: ${{TRACCAR_DATABASE_MODE:-dedicated}}
-      SERVICE_CONTROL_STACK_HOST_PATH: ${{SERVICE_CONTROL_STACK_HOST_PATH:-}}
-      SERVICE_CONTROL_COMPOSE_DIR: ${{SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}}
-      SERVICE_CONTROL_COMPOSE_FILE: {file_name}
-      SERVICE_CONTROL_PORT: "8787"
-      SERVICE_CONTROL_TOKEN: ${{SERVICE_CONTROL_TOKEN:-}}
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ${{SERVICE_CONTROL_STACK_HOST_PATH:-.}}:${{SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}}:ro
-    expose: ["8787"]
-    networks:
-      {network}:
-        aliases: [service-control]
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    logging:
-      driver: json-file
-      options:
-        max-size: ${{DOCKER_LOG_MAX_SIZE:-20m}}
-        max-file: "${{DOCKER_LOG_MAX_FILE:-5}}"
-'''
-    if re.search(r'^  ' + re.escape(name) + ':', text, re.M):
-        return replace_service(text, name, template)
-    _, end, _ = section(text, api)
-    return text[:end] + template + '\n' + text[end:]
+    text = re.sub(r'^      (?:- )?SERVICE_CONTROL_(?:URL|TOKEN)(?:[:=]).*\n',
+                  '', text, flags=re.M)
+    return text
 
 
 def ensure_optional_mysql(text, api, network):
@@ -302,26 +251,39 @@ def generate(root):
     """
     outputs = {}
     for path, api, agent, network, image, full in CASES:
-        outputs[path] = compose_text((root / path).read_text(), api, agent, network, image, full)
+        outputs[path] = compose_text(without_deprecated_controller((root / path).read_text()), api, agent, network, image, full)
     for path in COMPOSE_ONLY_CASES:
-        outputs[path] = (root / path).read_text()
+        outputs[path] = without_deprecated_controller((root / path).read_text())
     for path, api, network in MYSQL_CASES:
         source = outputs.get(path, (root / path).read_text())
         outputs[path] = ensure_optional_mysql(source, api, network)
     envs = ['.env.example', 'env.example']
-    directories = ['deploy/develop', 'deploy/production', 'deploy/homologation', 'deploy/cloudpanel', 'deploy/dockge']
+    directories = ['deploy/develop', 'deploy/canary', 'deploy/production', 'deploy/homologation', 'deploy/cloudpanel', 'deploy/dockge']
     for directory in directories:
         envs.append(directory + '/env.example')
         if (root / directory / '.env.example').exists():
             envs.append(directory + '/.env.example')
     for path in envs:
         template = env_text((root / path).read_text())
-        # Speech remains opt-in in every template, including principal develop.
-        # Do not let the operations generator implicitly start the optional ASR.
+        # Compose examples are lightweight. The Deployer UI may recommend
+        # Traccar and ASR, but never forces them onto installed stacks.
         speech_enabled = False
         for flag in ('TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED', 'DICTATION_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION'):
             template = set_env_value(template, flag, str(speech_enabled).lower())
         template = set_env_value(template, 'TRANSCRIPTION_PROVIDER', 'local')
+        template = set_env_value(template, 'TRACCAR_ENABLED', 'false')
+        template = set_env_value(template, 'TRACCAR_MODE', 'disabled')
+        template = set_env_value(template, 'TRACCAR_REPLICAS', '0')
+        template = set_env_value(template, 'NATS_ENABLED', 'false')
+        template = set_env_value(template, 'KAFKA_ENABLED', 'false')
+        template = set_env_value(template, 'KAFKA_AUTO_CREATE_TOPICS', 'false')
+        template = set_env_value(template, 'MYSQL_SERVICE_ENABLED', 'false')
+        template = set_env_value(template, 'SQS_ENABLED', 'false')
+        template = set_env_value(template, 'PUSHER_ENABLED', 'false')
+        template = set_env_value(template, 'COMPOSE_PROFILES', 'operations')
+        # Runtime flags stay explicit in versioned full templates for operators,
+        # while the Deployer may compact new packages; legacy envs are not touched.
+
         visible = 'true' if path.startswith(('deploy/develop/', 'deploy/homologation/')) else 'false'
         settings = {
             'MANAGER_FEATURE_CONVERSATIONS': visible, 'MANAGER_FEATURE_MESSAGES': visible,
@@ -334,8 +296,6 @@ def generate(root):
                 template = re.sub(r'^' + key + r'=[^\n]*', lambda _: line, template, flags=re.M)
             else:
                 template = template.rstrip() + '\n' + line + '\n'
-        controller_image_tag = 'develop' if path.startswith(('deploy/develop/', 'deploy/homologation/')) else 'main'
-        template = set_env_value(template, 'SERVICE_CONTROL_IMAGE', f'ghcr.io/wkarts/argws-connect-service-control:{controller_image_tag}')
         outputs[path] = template
     # Preserve Find Hub in the existing operations scope only. The independent
     # Find Hub generator owns its additional canonical/docs/Swarm Compose files.
@@ -346,9 +306,6 @@ def generate(root):
     traccar = run_path(str(root / 'scripts/sync-traccar-deployments.py'))
     additions = traccar['generate'](root, overrides=outputs)
     outputs.update({path: content for path, content in additions.items() if path in outputs})
-
-    for compose_path, api, network in MYSQL_CASES:
-        outputs[compose_path] = ensure_service_controller(outputs[compose_path], api, network, compose_path)
 
     return outputs
 

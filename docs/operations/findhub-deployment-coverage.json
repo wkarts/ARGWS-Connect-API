@@ -5,6 +5,10 @@
       "service": "argws_connect_v2"
     },
     {
+      "path": "deploy/canary/compose.yaml",
+      "service": "api-argws-connect-canary"
+    },
+    {
       "path": "deploy/canonical/compose.yaml",
       "service": "api-argws-connect-canonical"
     },
@@ -39,6 +43,7 @@
   ],
   "apiEnvironmentTemplates": [
     ".env.example",
+    "deploy/canary/env.example",
     "deploy/canonical/env.example",
     "deploy/cloudpanel/.env.example",
     "deploy/cloudpanel/env.example",
@@ -50,6 +55,7 @@
     "env.example"
   ],
   "scalarComposeFiles": [
+    "deploy/canary/compose.yaml",
     "deploy/canonical/compose.yaml",
     "deploy/cloudpanel/docker-compose.yml",
     "deploy/develop/compose.yaml",

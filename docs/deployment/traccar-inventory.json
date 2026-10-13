@@ -3,6 +3,7 @@
     "docker-compose.dev.yaml",
     "docker-compose.yaml",
     "Docker/swarm/argws_connect_api_v2.yaml",
+    "deploy/canary/compose.yaml",
     "deploy/canonical/compose.yaml",
     "deploy/cloudpanel/docker-compose.yml",
     "deploy/develop/compose.yaml",

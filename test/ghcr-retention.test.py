@@ -9,7 +9,7 @@ def version(i,tags=None,children=None,age=100):
  stamp=(NOW-dt.timedelta(hours=age)).isoformat()
  return {'id':i,'name':digest(i),'created_at':stamp,'updated_at':stamp,'complete':True,'children':[digest(x) for x in children or []], 'metadata':{'container':{'tags':tags or []}}}
 def policy():
- p=json.loads((ROOT/'.github/retention-policy.json').read_text());p['canonical_digests']={'argws-connect-api':{'1.1.3':digest(1)}};return p
+ p=json.loads((ROOT/'.github/retention-policy.json').read_text());p['canonical_versions']=['1.1.3'];p['canonical_digests']={'argws-connect-api':{'1.1.3':digest(1)}};return p
 class RetentionTests(unittest.TestCase):
  def plan(self,rows,p=None,pkg='argws-connect-api'):return {x['id']:x for x in m.plan_package(pkg,rows,p or policy(),NOW)}
  def test_canonical_index_children_and_attestation_always_preserved(self):
@@ -71,6 +71,18 @@ class RetentionTests(unittest.TestCase):
  def test_checked_in_canonical_matches_recorded_readonly_inventory(self):
   p=json.loads((ROOT/'.github/retention-policy.json').read_text());inv=json.loads((ROOT/'docs/deployment/canonical-1.1.3-inventory.json').read_text())
   for pkg,value in inv['packages'].items():self.assertEqual(p['canonical_digests'][pkg]['1.1.3'],value['digest'])
+ def test_active_canonical_images_have_immutable_registry_pins(self):
+  configured=json.loads((ROOT/'.github/retention-policy.json').read_text())
+  env=dict(line.split('=',1) for line in (ROOT/'deploy/canonical/env.example').read_text().splitlines() if '=' in line and not line.startswith('#'))
+  api=env['ARGWS_CONNECT_API_IMAGE'];docs=env['ARGWS_CONNECT_DOCS_IMAGE']
+  tag=api.rsplit(':',1)[1]
+  self.assertEqual(docs.rsplit(':',1)[1],tag)
+  self.assertIn(tag,configured['canonical_versions'])
+  for package in ['argws-connect-api','argws-connect-manager','argws-connect-docs']:
+   digest_value=configured['canonical_digests'][package][tag]
+   self.assertRegex(digest_value,r'\Asha256:[0-9a-f]{64}\Z')
+  self.assertEqual(api,'ghcr.io/wkarts/argws-connect-api:'+tag)
+  self.assertEqual(docs,'ghcr.io/wkarts/argws-connect-docs:'+tag)
 class PublicationGateTests(unittest.TestCase):
  def test_failed_or_incomplete_publication_cannot_delete(self):
   sha='a'*40;required='.github/workflows/ghcr-publish-application.yml'

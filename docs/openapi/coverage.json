@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-10-11T17:26:26.496Z",
+  "generatedAt": "2026-10-12T22:57:00.420Z",
   "version": "1.5.1",
-  "sourceDigest": "f2de8f362a3a3af36df186d3d3c5e49d40a66a538d50f2ea13a41f28442f8746",
+  "sourceDigest": "fb0ea76c7340d0ed3e7579a7f7bec792941a14af28f633867fe9839604d142f5",
   "operations": [
     {
       "method": "GET",
@@ -902,16 +902,6 @@
       "method": "PUT",
       "path": "/manager-api/v1/embedding",
       "source": "src/api/routes/manager-embedding.router.ts"
-    },
-    {
-      "method": "GET",
-      "path": "/manager-api/v1/services",
-      "source": "src/api/routes/manager-optional-services.router.ts"
-    },
-    {
-      "method": "PUT",
-      "path": "/manager-api/v1/services/{service}",
-      "source": "src/api/routes/manager-optional-services.router.ts"
     },
     {
       "method": "POST",
