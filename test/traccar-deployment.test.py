@@ -106,6 +106,58 @@ class TraccarDeployment(unittest.TestCase):
   self.assertEqual(configured['TRACCAR_LEGACY_DB_PROFILE'],'traccar')
   self.assertEqual(configured['COMPOSE_PROFILES'],'traccar')
 
+ def test_dedicated_postgres_fallback_is_available_in_every_compose_variant(self):
+  inv=json.loads((ROOT/'docs/deployment/traccar-inventory.json').read_text())
+  paths=[p for p in inv['apiComposeFiles'] if 'swarm' not in p]
+  paths+=['deploy/fersoft/develop/compose.yaml','deploy/fersoft/production/compose.yaml']
+  self.assertEqual(len(paths),11)
+  for path in paths:
+   services=yaml.safe_load((ROOT/path).read_text())['services']
+   def find_one(prefix):
+    matching=[(n,s) for n,s in services.items() if n.startswith(prefix)]
+    self.assertEqual(len(matching),1,(path,prefix))
+    return matching[0]
+   db_name,db=find_one('traccar-postgres')
+   prepare_name,prepare=find_one('traccar-db-prepare')
+   self.assertEqual(db['profiles'],['${TRACCAR_LEGACY_DB_PROFILE:-traccar}'],path)
+   self.assertEqual(prepare['profiles'],['traccar'],path)
+   self.assertEqual(prepare['environment']['TRACCAR_DATABASE_MODE'],'${TRACCAR_DATABASE_MODE:-dedicated}',path)
+   self.assertTrue(prepare['read_only'],path)
+   self.assertNotIn('volumes',prepare,path)
+   self.assertEqual(prepare['restart'],'no',path)
+   command=prepare['command']
+   command=command[0] if isinstance(command,list) else command
+   self.assertIn('elif [ "'+chr(36)*2+'mode" = dedicated ]; then',command,path)
+   self.assertIn('LEGACY_POSTGRES_HOST',command,path)
+   for forbidden in ('DROP DATABASE','DROP ROLE','ALTER ROLE traccar PASSWORD','rm -rf'):
+    self.assertNotIn(forbidden,command,path)
+   self.assertTrue(any('traccar-postgres' in str(item) for item in db['volumes']),path)
+   trackers=[(n,s) for n,s in services.items() if n.startswith('traccar') and not n.startswith(('traccar-postgres','traccar-db-prepare','traccar-bootstrap'))]
+   self.assertEqual(len(trackers),1,path)
+   tracker=trackers[0][1]
+   self.assertEqual(tracker['depends_on'][prepare_name]['condition'],'service_completed_successfully',path)
+   self.assertIn('${TRACCAR_DATABASE_HOST:-'+db_name+'}',tracker['environment']['DATABASE_URL'],path)
+
+ def test_legacy_dedicated_and_explicit_shared_preserve_credentials(self):
+  admin='A'*48;db_password='B'*48
+  legacy='# retained\nCUSTOM_SETTING=unchanged\nTRACCAR_ENABLED=true\nTRACCAR_MODE=internal\nTRACCAR_ADMIN_PASSWORD='+admin+'\nTRACCAR_DATABASE_PASSWORD='+db_password+'\nCOMPOSE_PROFILES=operations,traccar\n'
+  dedicated=m.prepare(legacy)
+  dedicated_values=m.parse(dedicated)
+  self.assertEqual(dedicated_values['TRACCAR_DATABASE_MODE'],'dedicated')
+  self.assertEqual(dedicated_values['TRACCAR_LEGACY_DB_PROFILE'],'traccar')
+  self.assertEqual(dedicated_values['TRACCAR_ADMIN_PASSWORD'],admin)
+  self.assertEqual(dedicated_values['TRACCAR_DATABASE_PASSWORD'],db_password)
+  self.assertIn('CUSTOM_SETTING=unchanged',dedicated)
+  self.assertEqual(m.prepare(dedicated),dedicated)
+  explicit_shared=legacy+'TRACCAR_DATABASE_MODE=shared\nTRACCAR_DATABASE_HOST=postgres-custom\nTRACCAR_LEGACY_DB_PROFILE=traccar-dedicated\n'
+  shared=m.prepare(explicit_shared)
+  shared_values=m.parse(shared)
+  self.assertEqual(shared_values['TRACCAR_DATABASE_MODE'],'shared')
+  self.assertEqual(shared_values['TRACCAR_DATABASE_HOST'],'postgres-custom')
+  self.assertEqual(shared_values['TRACCAR_LEGACY_DB_PROFILE'],'traccar-dedicated')
+  self.assertEqual(shared_values['TRACCAR_ADMIN_PASSWORD'],admin)
+  self.assertEqual(shared_values['TRACCAR_DATABASE_PASSWORD'],db_password)
+  self.assertEqual(m.prepare(shared),shared)
  def test_traccar_postgres_recovery_command_is_valid_bash(self):
   sync=load=None
   spec=importlib.util.spec_from_file_location('sync_traccar',ROOT/'scripts/sync-traccar-deployments.py');sync=importlib.util.module_from_spec(spec);spec.loader.exec_module(sync)
