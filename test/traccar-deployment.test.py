@@ -127,7 +127,7 @@ class TraccarDeployment(unittest.TestCase):
    self.assertEqual(prepare['restart'],'no',path)
    command=prepare['command']
    command=command[0] if isinstance(command,list) else command
-   self.assertIn('elif [ "$mode" = dedicated ]; then',command,path)
+   self.assertIn('elif [ "'+chr(36)*2+'mode" = dedicated ]; then',command,path)
    self.assertIn('LEGACY_POSTGRES_HOST',command,path)
    for forbidden in ('DROP DATABASE','DROP ROLE','ALTER ROLE traccar PASSWORD','rm -rf'):
     self.assertNotIn(forbidden,command,path)
