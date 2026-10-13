@@ -11,7 +11,6 @@ import { EventRouter } from '@api/integrations/event/event.router';
 import { StorageRouter } from '@api/integrations/storage/storage.router';
 import {
   managerEmbeddingService,
-  managerOptionalServicesService,
   managerStorageService,
   traccarManagerService,
   transcriptionService,
@@ -34,7 +33,6 @@ import { InstanceRouter } from './instance.router';
 import { LabelRouter } from './label.router';
 import { LocalTemplateRouter } from './local-template.router';
 import { ManagerEmbeddingRouter } from './manager-embedding.router';
-import { ManagerOptionalServicesRouter } from './manager-optional-services.router';
 import { ManagerStorageRouter } from './manager-storage.router';
 import { ManagerTraccarRouter } from './manager-traccar.router';
 import { OperationsRouter } from './operations.router';
@@ -51,7 +49,6 @@ router.use(observeOperations);
 router.use('/operations', new OperationsRouter().router);
 router.use('/diagnostics', new DiagnosticsRouter().router);
 router.use('/manager-api/v1', new ManagerEmbeddingRouter(managerEmbeddingService).router);
-router.use('/manager-api/v1', new ManagerOptionalServicesRouter(managerOptionalServicesService).router);
 router.use('/manager-api/v1', new ManagerStorageRouter(managerStorageService).router);
 router.use('/manager-api/v1', new ManagerTraccarRouter(traccarManagerService).router);
 const serverConfig = configService.get('SERVER');
@@ -175,8 +172,7 @@ if (metricsConfig.ENABLED) {
   });
 }
 
-if (!serverConfig.DISABLE_MANAGER)
-  router.use('/manager', new ViewsRouter(managerEmbeddingService, managerOptionalServicesService).router);
+if (!serverConfig.DISABLE_MANAGER) router.use('/manager', new ViewsRouter(managerEmbeddingService).router);
 
 const managerAssetsPath = path.join(process.cwd(), 'manager', 'dist', 'assets');
 router.use(

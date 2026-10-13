@@ -112,20 +112,8 @@ class EnvironmentTests(unittest.TestCase):
             self.assertIn('OPERATIONS_AGENT_URL: ${OPERATIONS_AGENT_URL:-http://operations:8092}', text)
             self.assertIn('    profiles: ["operations"]', text)
             self.assertNotIn('8092:8092', text)
-            # The controller is the sole Docker Engine consumer; no API,
-            # operations agent, provider or database can acquire docker.sock.
-            services = yaml.safe_load(text)['services']
-            controllers = [name for name in services if name == 'service-control' or name.startswith('service-control-')]
-            self.assertEqual(len(controllers), 1, path)
-            controller = services[controllers[0]]
-            self.assertEqual(controller['profiles'], ['control'])
-            self.assertFalse(controller.get('ports'))
-            self.assertIn('ALL', controller['cap_drop'])
-            self.assertIn('no-new-privileges:true', controller['security_opt'])
-            self.assertTrue(any('/var/run/docker.sock' in str(mount) for mount in controller.get('volumes', [])))
-            for name, service in services.items():
-                if name != controllers[0]:
-                    self.assertNotIn('docker.sock', str(service.get('volumes', [])), (path, name))
+            self.assertNotIn('docker.sock', text)
+            self.assertNotIn('service-control', text)
             self.assertEqual(text.count('  ' + agent + ':\n'), 1)
         for path, api, network in sync.MYSQL_CASES:
             text = outputs[path]
@@ -149,6 +137,8 @@ class EnvironmentTests(unittest.TestCase):
                 continue
             with self.subTest(template=path):
                 env = prepare.values(content)
+                # Repository templates remain opt-in; only a fresh Deployer
+                # wizard may recommend transcription explicitly before export.
                 enabled = False
                 profiles = env['COMPOSE_PROFILES'].split(',')
                 self.assertEqual('transcription' in profiles, enabled)

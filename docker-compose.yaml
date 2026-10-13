@@ -113,8 +113,6 @@ services:
     env_file:
       - .env
     environment:
-      SERVICE_CONTROL_TOKEN: ${SERVICE_CONTROL_TOKEN:-}
-      SERVICE_CONTROL_URL: ${SERVICE_CONTROL_URL:-http://service-control:8787}
       SPEECH_ENGINE: ${SPEECH_ENGINE:-whisper.cpp}
       SPEECH_S3_BUCKET_NAME: ${SPEECH_S3_BUCKET_NAME:-}
       SPEECH_ENABLED: ${SPEECH_ENABLED:-${TRANSCRIPTION_ENABLED:-false}}
@@ -187,45 +185,6 @@ services:
       retries: 10
       start_period: 60s
     logging: *default-logging
-
-  service-control:
-    profiles: ["control"]
-    image: ${SERVICE_CONTROL_IMAGE:-ghcr.io/wkarts/argws-connect-service-control:main}
-    pull_policy: always
-    restart: unless-stopped
-    init: true
-    read_only: true
-    tmpfs: ["/tmp:size=16m"]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    mem_limit: 256m
-    cpus: "0.40"
-    pids_limit: 64
-    environment:
-      SERVICE_CONTROL_PROJECT: ${COMPOSE_PROJECT_NAME:-argws-connect-api}
-      SERVICE_CONTROL_STACK_HOST_PATH: ${SERVICE_CONTROL_STACK_HOST_PATH:-}
-      SERVICE_CONTROL_COMPOSE_DIR: ${SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}
-      SERVICE_CONTROL_COMPOSE_FILE: docker-compose.yaml
-      SERVICE_CONTROL_PORT: "8787"
-      SERVICE_CONTROL_TOKEN: ${SERVICE_CONTROL_TOKEN:-}
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ${SERVICE_CONTROL_STACK_HOST_PATH:-.}:${SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}:ro
-    expose: ["8787"]
-    networks:
-      argws-connect-net:
-        aliases: [service-control]
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    logging:
-      driver: json-file
-      options:
-        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
-        max-file: "${DOCKER_LOG_MAX_FILE:-5}"
 
   operations:
     profiles: ["operations"]
@@ -525,12 +484,12 @@ services:
     cpu_shares: 384
     stop_grace_period: 90s
     depends_on:
-      traccar-postgres:
-        condition: service_healthy
+      traccar-db-prepare:
+        condition: service_completed_successfully
     environment:
       CONFIG_USE_ENVIRONMENT_VARIABLES: "true"
       DATABASE_DRIVER: org.postgresql.Driver
-      DATABASE_URL: jdbc:postgresql://traccar-postgres:5432/traccar
+      DATABASE_URL: jdbc:postgresql://${TRACCAR_DATABASE_HOST:-traccar-postgres}:5432/traccar
       DATABASE_USER: traccar
       DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
       WEB_PORT: "8082"
@@ -558,7 +517,7 @@ services:
         max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
         max-file: "${DOCKER_LOG_MAX_FILE:-5}"
   traccar-postgres:
-    profiles: [traccar]
+    profiles: ["${TRACCAR_LEGACY_DB_PROFILE:-traccar}"]
     image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
     restart: unless-stopped
     cpu_shares: 512
@@ -784,30 +743,96 @@ services:
       - |
         node - <<'NODE'
           'use strict';
-          // Internal-only one-time bootstrap. Never resets users or changes existing passwords.
+          // Internal-only bootstrap. Reuses existing administrators; never resets a
+          // password, changes existing users, or enables public registration.
           const root = process.env.TRACCAR_INTERNAL_URL || 'http://traccar:8082';
           const email = process.env.TRACCAR_ADMIN_EMAIL;
           const password = process.env.TRACCAR_ADMIN_PASSWORD;
+
           async function main() {
-            if (!email || !password || password.length < 32) throw new Error('Segredos Traccar nao preparados.');
-            let cookie = '';
-            async function request(path, method='GET', data, form=false) {
-              const response = await fetch(root+path, { method, redirect:'error', signal:AbortSignal.timeout(15000),
-                headers:{ ...(cookie?{Cookie:cookie}:{}), ...(data?{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'}:{}) },
-                body:data ? form ? new URLSearchParams(data).toString() : JSON.stringify(data) : undefined });
-              if(!response.ok) throw new Error('Traccar bootstrap recusado (HTTP '+response.status+').');
-              const set = response.headers.getSetCookie().map(x=>x.split(';')[0]).find(x=>x.startsWith('JSESSIONID=')); if(set) cookie=set;
-              return response.status===204?null:response.json();
+            if (!email || !password || password.length < 32) {
+              throw new Error('Traccar requires provisioned independent administrator credentials.');
             }
-            let server;
-            for(let n=0;n<40;n++) {try {server=await request('/api/server');break;}catch {if(n===39)throw new Error('Traccar indisponivel no bootstrap.');await new Promise(r=>setTimeout(r,3000));}}
-            if(server.newServer===true) await request('/api/users','POST',{name:'Connect internal service',email,password});
-            await request('/api/session','POST',{email,password},true);
-            server=await request('/api/server');
-            if(server.registration) await request('/api/server','PUT',{...server,registration:false});
-            console.log('Traccar interno validado. Registro publico desabilitado; credenciais existentes preservadas.');
+            let cookie = '';
+
+            async function request(path, method = 'GET', data, form = false) {
+              const response = await fetch(root + path, {
+                method,
+                redirect: 'error',
+                signal: AbortSignal.timeout(15000),
+                headers: {
+                  ...(cookie ? { Cookie: cookie } : {}),
+                  ...(data ? { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json' } : {}),
+                },
+                body: data ? (form ? new URLSearchParams(data).toString() : JSON.stringify(data)) : undefined,
+              });
+              const setCookies = typeof response.headers.getSetCookie === 'function'
+                ? response.headers.getSetCookie()
+                : [response.headers.get('set-cookie') || ''];
+              const session = setCookies
+                .map((entry) => entry.split(';')[0])
+                .find((entry) => entry.startsWith('JSESSIONID='));
+              if (session) cookie = session;
+              if (!response.ok) {
+                const error = new Error('Traccar bootstrap rejected HTTP ' + response.status);
+                error.status = response.status;
+                throw error;
+              }
+              return response.status === 204 ? null : response.json();
+            }
+
+            async function serverInformation() {
+              // Anonymous /api/server is available on the initial onboarding path.
+              // An installed Traccar may require a valid session for the same endpoint.
+              return request('/api/server');
+            }
+
+            let authenticated = false;
+            let initialStatus = 0;
+            for (let n = 0; n < 40; n++) {
+              try {
+                await request('/api/session', 'POST', { email, password }, true);
+                authenticated = true;
+                break;
+              } catch (error) {
+                initialStatus = error.status || 0;
+                if ([400, 401, 403].includes(initialStatus)) break;
+                if (n === 39) throw new Error('Traccar is unavailable after the bounded initialization retry.');
+                await new Promise((resolve) => setTimeout(resolve, 3000));
+              }
+            }
+
+            if (!authenticated) {
+              let state;
+              try {
+                state = await serverInformation();
+              } catch {
+                throw new Error('Traccar refused existing administrator credentials; preserve users and data.');
+              }
+              if (state?.newServer !== true) {
+                throw new Error('Traccar already initialized with different credentials; no user was modified.');
+              }
+              // Only the documented first-run state authorizes creating the initial user.
+              await request('/api/users', 'POST', { name: 'Connect internal service', email, password });
+              cookie = '';
+              await request('/api/session', 'POST', { email, password }, true);
+            }
+
+            const server = await serverInformation();
+            if (server?.newServer === true) {
+              throw new Error('Traccar did not complete its initial account registration.');
+            }
+            if (server?.registration) {
+              await request('/api/server', 'PUT', { ...server, registration: false });
+            }
+            console.log('Traccar interno validado. Administrador autenticado, sem modificar usuários ou credenciais existentes.');
           }
-          main().catch(()=>{console.error('Falha ao preparar Traccar. Verifique os segredos sem apagar usuarios/volumes. A API principal nao depende deste bootstrap.');process.exitCode=1;});
+
+          main().catch((error) => {
+            // No passwords or cookies in logs, but retain the failure category.
+            console.error('Traccar bootstrap failed:', error instanceof Error ? error.message : 'unknown error');
+            process.exitCode = 1;
+          });
         NODE
         touch /tmp/traccar-bootstrap-ready
         exec tail -f /dev/null
@@ -825,6 +850,77 @@ services:
       timeout: 3s
       retries: 12
       start_period: 5s
+    networks: [argws-connect-net]
+    logging:
+      driver: json-file
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: "${DOCKER_LOG_MAX_FILE:-5}"
+  traccar-db-prepare:
+    profiles: [traccar]
+    image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
+    pull_policy: always
+    restart: "no"
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        set -Eeuo pipefail
+        mode="$$TRACCAR_DATABASE_MODE"
+        : "$$TRACCAR_DATABASE_PASSWORD"
+        if [ "$$mode" = shared ]; then
+          : "$$POSTGRES_PASSWORD"
+          export PGPASSWORD="$$POSTGRES_PASSWORD"
+          ready=false
+          for attempt in $$(seq 1 60); do
+            if psql --no-password -X -qAt -h "$$PRIMARY_POSTGRES_HOST" -U "$$POSTGRES_USERNAME" -d postgres -c 'SELECT 1' 2>/dev/null | grep -qx 1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$$ready" != true ]; then
+            echo 'PostgreSQL principal indisponivel; Traccar nao iniciado.' >&2
+            exit 31
+          fi
+          psql --no-password -X -q -v ON_ERROR_STOP=1 -v role_password="$$TRACCAR_DATABASE_PASSWORD" -h "$$PRIMARY_POSTGRES_HOST" -U "$$POSTGRES_USERNAME" -d postgres <<'SQL'
+        SELECT format('CREATE ROLE traccar LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', :'role_password')
+        WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'traccar') \gexec
+        SELECT 'CREATE DATABASE traccar OWNER traccar'
+        WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'traccar') \gexec
+        -- An existing Traccar role belongs to its owner: do not change its
+        -- password or privileges automatically. Verify connectivity below.
+        SQL
+          unset PGPASSWORD
+          PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -X -qAt -h "$$PRIMARY_POSTGRES_HOST" -U traccar -d traccar -c 'SELECT 1' | grep -qx 1
+        elif [ "$$mode" = dedicated ]; then
+          ready=false
+          for attempt in $$(seq 1 90); do
+            if PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -X -qAt -h "$$LEGACY_POSTGRES_HOST" -U traccar -d traccar -c 'SELECT 1' 2>/dev/null | grep -qx 1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          if [ "$$ready" != true ]; then
+            echo 'Banco Traccar legado indisponivel; volume e dados preservados.' >&2
+            exit 32
+          fi
+        else
+          echo 'TRACCAR_DATABASE_MODE invalido: use shared ou dedicated.' >&2
+          exit 33
+        fi
+        echo 'Banco Traccar verificado.'
+    environment:
+      TRACCAR_DATABASE_MODE: ${TRACCAR_DATABASE_MODE:-dedicated}
+      TRACCAR_DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_USERNAME: ${POSTGRES_USERNAME:-argws_connect}
+      PRIMARY_POSTGRES_HOST: postgres
+      LEGACY_POSTGRES_HOST: traccar-postgres
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp"]
     networks: [argws-connect-net]
     logging:
       driver: json-file

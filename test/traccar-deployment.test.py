@@ -19,7 +19,7 @@ class TraccarDeployment(unittest.TestCase):
   with self.assertRaises(ValueError):m.prepare('TRACCAR_ENABLED=true\nTRACCAR_MODE=internal\nTRACCAR_ADMIN_PASSWORD=short\n')
  def test_generation_idempotent_and_in_all_actual_api_stacks(self):
   subprocess.run(['python3','scripts/sync-traccar-deployments.py','--check'],cwd=ROOT,check=True)
-  inv=json.loads((ROOT/'docs/deployment/traccar-inventory.json').read_text());self.assertEqual(len(inv['apiComposeFiles']),9);self.assertEqual(inv['unsupportedComposeFiles'],[])
+  inv=json.loads((ROOT/'docs/deployment/traccar-inventory.json').read_text());self.assertEqual(len(inv['apiComposeFiles']),10);self.assertEqual(len(set(inv['apiComposeFiles'])),10);self.assertIn('deploy/canary/compose.yaml',inv['apiComposeFiles']);self.assertEqual(inv['unsupportedComposeFiles'],[])
   for name in inv['apiComposeFiles']:
    text=(ROOT/name).read_text();start=text.index('  # BEGIN OPTIONAL TRACCAR');end=text.index('  # END OPTIONAL TRACCAR')
    block=text[start:end];self.assertNotIn('TRACCAR_PUBLIC_URL',text,name);self.assertNotIn('    ports:',block);self.assertIn('SERVER_STATISTICS: ""',block);self.assertIn('argws-connect-traccar:6.15.3-alpine',block)
@@ -29,7 +29,7 @@ class TraccarDeployment(unittest.TestCase):
  def test_all_deployments_embed_bootstrap_without_host_source_file(self):
   inventory=json.loads((ROOT/'docs/deployment/traccar-inventory.json').read_text())['apiComposeFiles']
   generated=['deploy/fersoft/develop/compose.yaml','deploy/fersoft/production/compose.yaml']
-  files=inventory+generated;self.assertEqual(len(files),11)
+  files=inventory+generated;self.assertEqual(len(files),12);self.assertEqual(len(set(files)),12)
   code_extensions=('.cjs','.mjs','.js','.ts','.py','.sh')
   for name in files:
    raw=(ROOT/name).read_text();self.assertNotIn('traccar-bootstrap.cjs',raw,name)
@@ -72,6 +72,92 @@ class TraccarDeployment(unittest.TestCase):
      self.assertFalse(source.endswith(code_extensions),f'{name}: source code cannot be mounted at runtime')
   copies=sorted(path.relative_to(ROOT).as_posix() for path in ROOT.rglob('traccar-bootstrap.cjs') if '.git' not in path.parts)
   self.assertEqual(copies,['scripts/traccar-bootstrap.cjs'])
+ def test_shared_database_uses_primary_postgres_with_isolated_role(self):
+  raw=(ROOT/'deploy/production/compose.yaml').read_text(encoding='utf-8')
+  env=(ROOT/'deploy/production/env.example').read_text(encoding='utf-8')
+  self.assertIn('TRACCAR_DATABASE_MODE=shared',env)
+  self.assertIn('TRACCAR_DATABASE_HOST=postgres-argws-connect-production',env)
+  self.assertIn('TRACCAR_LEGACY_DB_PROFILE=traccar-dedicated',env)
+  services=yaml.safe_load(raw)['services']
+  tracker=services['traccar-argws-connect-production']
+  dedicated=services['traccar-postgres-argws-connect-production']
+  setup=services['traccar-db-prepare-argws-connect-production']
+  self.assertEqual(dedicated['profiles'],['${TRACCAR_LEGACY_DB_PROFILE:-traccar}'])
+  self.assertEqual(setup['profiles'],['traccar'])
+  self.assertEqual(tracker['depends_on']['traccar-db-prepare-argws-connect-production']['condition'],'service_completed_successfully')
+  self.assertIn('${TRACCAR_DATABASE_HOST:-traccar-postgres-argws-connect-production}',tracker['environment']['DATABASE_URL'])
+  self.assertNotIn('volumes',setup)
+  self.assertTrue(setup['read_only'])
+  command=setup['command'];command=command[0] if isinstance(command,list) else command
+  self.assertIn('CREATE ROLE traccar LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD',command)
+  self.assertIn('do not change its',command)
+  self.assertNotIn('ALTER ROLE traccar',command)
+  self.assertIn('CREATE DATABASE traccar OWNER traccar',command)
+  self.assertIn('PRIMARY_POSTGRES_HOST',command)
+  self.assertIn('LEGACY_POSTGRES_HOST',command)
+  result=subprocess.run(['bash','-n'],input=command.replace('$$','$'),text=True,capture_output=True)
+  self.assertEqual(result.returncode,0,result.stderr)
+  self.assertTrue(any('traccar-postgres' in str(item) for item in dedicated['volumes']))
+
+ def test_legacy_traccar_env_preserves_dedicated_database(self):
+  values='TRACCAR_ENABLED=true\nTRACCAR_MODE=internal\nTRACCAR_ADMIN_PASSWORD='+('a'*40)+'\nTRACCAR_DATABASE_PASSWORD='+('b'*40)+'\nCOMPOSE_PROFILES=traccar\n'
+  configured=m.parse(m.prepare(values))
+  self.assertEqual(configured['TRACCAR_DATABASE_MODE'],'dedicated')
+  self.assertEqual(configured['TRACCAR_LEGACY_DB_PROFILE'],'traccar')
+  self.assertEqual(configured['COMPOSE_PROFILES'],'traccar')
+
+ def test_dedicated_postgres_fallback_is_available_in_every_compose_variant(self):
+  inv=json.loads((ROOT/'docs/deployment/traccar-inventory.json').read_text())
+  paths=[p for p in inv['apiComposeFiles'] if 'swarm' not in p]
+  paths+=['deploy/fersoft/develop/compose.yaml','deploy/fersoft/production/compose.yaml']
+  self.assertEqual(len(paths),11)
+  for path in paths:
+   services=yaml.safe_load((ROOT/path).read_text())['services']
+   def find_one(prefix):
+    matching=[(n,s) for n,s in services.items() if n.startswith(prefix)]
+    self.assertEqual(len(matching),1,(path,prefix))
+    return matching[0]
+   db_name,db=find_one('traccar-postgres')
+   prepare_name,prepare=find_one('traccar-db-prepare')
+   self.assertEqual(db['profiles'],['${TRACCAR_LEGACY_DB_PROFILE:-traccar}'],path)
+   self.assertEqual(prepare['profiles'],['traccar'],path)
+   self.assertEqual(prepare['environment']['TRACCAR_DATABASE_MODE'],'${TRACCAR_DATABASE_MODE:-dedicated}',path)
+   self.assertTrue(prepare['read_only'],path)
+   self.assertNotIn('volumes',prepare,path)
+   self.assertEqual(prepare['restart'],'no',path)
+   command=prepare['command']
+   command=command[0] if isinstance(command,list) else command
+   self.assertIn('elif [ "$mode" = dedicated ]; then',command,path)
+   self.assertIn('LEGACY_POSTGRES_HOST',command,path)
+   for forbidden in ('DROP DATABASE','DROP ROLE','ALTER ROLE traccar PASSWORD','rm -rf'):
+    self.assertNotIn(forbidden,command,path)
+   self.assertTrue(any('traccar-postgres' in str(item) for item in db['volumes']),path)
+   trackers=[(n,s) for n,s in services.items() if n.startswith('traccar-') and not n.startswith(('traccar-postgres','traccar-db-prepare','traccar-bootstrap'))]
+   self.assertEqual(len(trackers),1,path)
+   tracker=trackers[0][1]
+   self.assertEqual(tracker['depends_on'][prepare_name]['condition'],'service_completed_successfully',path)
+   self.assertIn('${TRACCAR_DATABASE_HOST:-'+db_name+'}',tracker['environment']['DATABASE_URL'],path)
+
+ def test_legacy_dedicated_and_explicit_shared_preserve_credentials(self):
+  admin='A'*48;db_password='B'*48
+  legacy='# retained\nCUSTOM_SETTING=unchanged\nTRACCAR_ENABLED=true\nTRACCAR_MODE=internal\nTRACCAR_ADMIN_PASSWORD='+admin+'\nTRACCAR_DATABASE_PASSWORD='+db_password+'\nCOMPOSE_PROFILES=operations,traccar\n'
+  dedicated=m.prepare(legacy)
+  dedicated_values=m.parse(dedicated)
+  self.assertEqual(dedicated_values['TRACCAR_DATABASE_MODE'],'dedicated')
+  self.assertEqual(dedicated_values['TRACCAR_LEGACY_DB_PROFILE'],'traccar')
+  self.assertEqual(dedicated_values['TRACCAR_ADMIN_PASSWORD'],admin)
+  self.assertEqual(dedicated_values['TRACCAR_DATABASE_PASSWORD'],db_password)
+  self.assertIn('CUSTOM_SETTING=unchanged',dedicated)
+  self.assertEqual(m.prepare(dedicated),dedicated)
+  explicit_shared=legacy+'TRACCAR_DATABASE_MODE=shared\nTRACCAR_DATABASE_HOST=postgres-custom\nTRACCAR_LEGACY_DB_PROFILE=traccar-dedicated\n'
+  shared=m.prepare(explicit_shared)
+  shared_values=m.parse(shared)
+  self.assertEqual(shared_values['TRACCAR_DATABASE_MODE'],'shared')
+  self.assertEqual(shared_values['TRACCAR_DATABASE_HOST'],'postgres-custom')
+  self.assertEqual(shared_values['TRACCAR_LEGACY_DB_PROFILE'],'traccar-dedicated')
+  self.assertEqual(shared_values['TRACCAR_ADMIN_PASSWORD'],admin)
+  self.assertEqual(shared_values['TRACCAR_DATABASE_PASSWORD'],db_password)
+  self.assertEqual(m.prepare(shared),shared)
  def test_traccar_postgres_recovery_command_is_valid_bash(self):
   sync=load=None
   spec=importlib.util.spec_from_file_location('sync_traccar',ROOT/'scripts/sync-traccar-deployments.py');sync=importlib.util.module_from_spec(spec);spec.loader.exec_module(sync)

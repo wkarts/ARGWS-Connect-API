@@ -16,8 +16,6 @@ services:
     env_file:
     - .env
     environment:
-      SERVICE_CONTROL_TOKEN: ${SERVICE_CONTROL_TOKEN:-}
-      SERVICE_CONTROL_URL: ${SERVICE_CONTROL_URL:-http://service-control:8787}
       SPEECH_ENGINE: ${SPEECH_ENGINE:-whisper.cpp}
       SPEECH_S3_BUCKET_NAME: ${SPEECH_S3_BUCKET_NAME:-}
       DICTATION_ENABLED: ${DICTATION_ENABLED:-false}
@@ -109,55 +107,6 @@ services:
       timeout: 5s
       retries: 10
       start_period: 60s
-    logging:
-      driver: json-file
-      options:
-        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
-        max-file: ${DOCKER_LOG_MAX_FILE:-5}
-  service-control-fersoft-connect-develop:
-    profiles:
-    - control
-    image: ${SERVICE_CONTROL_IMAGE:-ghcr.io/wkarts/argws-connect-service-control:develop}
-    pull_policy: always
-    container_name: service-control-fersoft-connect-develop
-    restart: unless-stopped
-    init: true
-    read_only: true
-    tmpfs:
-    - /tmp:size=16m
-    cap_drop:
-    - ALL
-    security_opt:
-    - no-new-privileges:true
-    mem_limit: 256m
-    cpus: '0.40'
-    pids_limit: 64
-    environment:
-      SERVICE_CONTROL_PROJECT: ${COMPOSE_PROJECT_NAME:-fersoft-connect-develop}
-      SERVICE_CONTROL_STACK_HOST_PATH: ${SERVICE_CONTROL_STACK_HOST_PATH:-}
-      SERVICE_CONTROL_COMPOSE_DIR: ${SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}
-      SERVICE_CONTROL_COMPOSE_FILE: compose.yaml
-      SERVICE_CONTROL_PORT: '8787'
-      SERVICE_CONTROL_TOKEN: ${SERVICE_CONTROL_TOKEN:-}
-    volumes:
-    - /var/run/docker.sock:/var/run/docker.sock
-    - ${SERVICE_CONTROL_STACK_HOST_PATH:-.}:${SERVICE_CONTROL_STACK_HOST_PATH:-/workspace}:ro
-    expose:
-    - '8787'
-    networks:
-      fersoft-connect-develop-net:
-        aliases:
-        - service-control
-    healthcheck:
-      test:
-      - CMD
-      - node
-      - -e
-      - fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
     logging:
       driver: json-file
       options:
@@ -637,12 +586,12 @@ services:
     cpu_shares: 384
     stop_grace_period: 90s
     depends_on:
-      traccar-postgres-fersoft-connect-develop:
-        condition: service_healthy
+      traccar-db-prepare-fersoft-connect-develop:
+        condition: service_completed_successfully
     environment:
       CONFIG_USE_ENVIRONMENT_VARIABLES: 'true'
       DATABASE_DRIVER: org.postgresql.Driver
-      DATABASE_URL: jdbc:postgresql://traccar-postgres-fersoft-connect-develop:5432/traccar
+      DATABASE_URL: jdbc:postgresql://${TRACCAR_DATABASE_HOST:-traccar-postgres-fersoft-connect-develop}:5432/traccar
       DATABASE_USER: traccar
       DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
       WEB_PORT: '8082'
@@ -677,7 +626,7 @@ services:
   traccar-postgres-fersoft-connect-develop:
     container_name: traccar-postgres-fersoft-connect-develop
     profiles:
-    - traccar
+    - ${TRACCAR_LEGACY_DB_PROFILE:-traccar}
     image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
     restart: unless-stopped
     cpu_shares: 512
@@ -784,23 +733,39 @@ services:
     - /bin/sh
     - -ec
     command:
-    - "node - <<'NODE'\n  'use strict';\n  // Internal-only one-time bootstrap. Never resets users or changes existing passwords.\n\
-      \  const root = process.env.TRACCAR_INTERNAL_URL || 'http://traccar:8082';\n  const email = process.env.TRACCAR_ADMIN_EMAIL;\n\
-      \  const password = process.env.TRACCAR_ADMIN_PASSWORD;\n  async function main() {\n    if (!email || !password || password.length\
-      \ < 32) throw new Error('Segredos Traccar nao preparados.');\n    let cookie = '';\n    async function request(path,\
-      \ method='GET', data, form=false) {\n      const response = await fetch(root+path, { method, redirect:'error', signal:AbortSignal.timeout(15000),\n\
-      \        headers:{ ...(cookie?{Cookie:cookie}:{}), ...(data?{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'}:{})\
-      \ },\n        body:data ? form ? new URLSearchParams(data).toString() : JSON.stringify(data) : undefined });\n     \
-      \ if(!response.ok) throw new Error('Traccar bootstrap recusado (HTTP '+response.status+').');\n      const set = response.headers.getSetCookie().map(x=>x.split(';')[0]).find(x=>x.startsWith('JSESSIONID='));\
-      \ if(set) cookie=set;\n      return response.status===204?null:response.json();\n    }\n    let server;\n    for(let\
-      \ n=0;n<40;n++) {try {server=await request('/api/server');break;}catch {if(n===39)throw new Error('Traccar indisponivel\
-      \ no bootstrap.');await new Promise(r=>setTimeout(r,3000));}}\n    if(server.newServer===true) await request('/api/users','POST',{name:'Connect\
-      \ internal service',email,password});\n    await request('/api/session','POST',{email,password},true);\n    server=await\
-      \ request('/api/server');\n    if(server.registration) await request('/api/server','PUT',{...server,registration:false});\n\
-      \    console.log('Traccar interno validado. Registro publico desabilitado; credenciais existentes preservadas.');\n\
-      \  }\n  main().catch(()=>{console.error('Falha ao preparar Traccar. Verifique os segredos sem apagar usuarios/volumes.\
-      \ A API principal nao depende deste bootstrap.');process.exitCode=1;});\nNODE\ntouch /tmp/traccar-bootstrap-ready\n\
-      exec tail -f /dev/null\n"
+    - "node - <<'NODE'\n  'use strict';\n  // Internal-only bootstrap. Reuses existing administrators; never resets a\n  //\
+      \ password, changes existing users, or enables public registration.\n  const root = process.env.TRACCAR_INTERNAL_URL\
+      \ || 'http://traccar:8082';\n  const email = process.env.TRACCAR_ADMIN_EMAIL;\n  const password = process.env.TRACCAR_ADMIN_PASSWORD;\n\
+      \n  async function main() {\n    if (!email || !password || password.length < 32) {\n      throw new Error('Traccar\
+      \ requires provisioned independent administrator credentials.');\n    }\n    let cookie = '';\n\n    async function\
+      \ request(path, method = 'GET', data, form = false) {\n      const response = await fetch(root + path, {\n        method,\n\
+      \        redirect: 'error',\n        signal: AbortSignal.timeout(15000),\n        headers: {\n          ...(cookie ?\
+      \ { Cookie: cookie } : {}),\n          ...(data ? { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json'\
+      \ } : {}),\n        },\n        body: data ? (form ? new URLSearchParams(data).toString() : JSON.stringify(data)) :\
+      \ undefined,\n      });\n      const setCookies = typeof response.headers.getSetCookie === 'function'\n        ? response.headers.getSetCookie()\n\
+      \        : [response.headers.get('set-cookie') || ''];\n      const session = setCookies\n        .map((entry) => entry.split(';')[0])\n\
+      \        .find((entry) => entry.startsWith('JSESSIONID='));\n      if (session) cookie = session;\n      if (!response.ok)\
+      \ {\n        const error = new Error('Traccar bootstrap rejected HTTP ' + response.status);\n        error.status =\
+      \ response.status;\n        throw error;\n      }\n      return response.status === 204 ? null : response.json();\n\
+      \    }\n\n    async function serverInformation() {\n      // Anonymous /api/server is available on the initial onboarding\
+      \ path.\n      // An installed Traccar may require a valid session for the same endpoint.\n      return request('/api/server');\n\
+      \    }\n\n    let authenticated = false;\n    let initialStatus = 0;\n    for (let n = 0; n < 40; n++) {\n      try\
+      \ {\n        await request('/api/session', 'POST', { email, password }, true);\n        authenticated = true;\n    \
+      \    break;\n      } catch (error) {\n        initialStatus = error.status || 0;\n        if ([400, 401, 403].includes(initialStatus))\
+      \ break;\n        if (n === 39) throw new Error('Traccar is unavailable after the bounded initialization retry.');\n\
+      \        await new Promise((resolve) => setTimeout(resolve, 3000));\n      }\n    }\n\n    if (!authenticated) {\n \
+      \     let state;\n      try {\n        state = await serverInformation();\n      } catch {\n        throw new Error('Traccar\
+      \ refused existing administrator credentials; preserve users and data.');\n      }\n      if (state?.newServer !== true)\
+      \ {\n        throw new Error('Traccar already initialized with different credentials; no user was modified.');\n   \
+      \   }\n      // Only the documented first-run state authorizes creating the initial user.\n      await request('/api/users',\
+      \ 'POST', { name: 'Connect internal service', email, password });\n      cookie = '';\n      await request('/api/session',\
+      \ 'POST', { email, password }, true);\n    }\n\n    const server = await serverInformation();\n    if (server?.newServer\
+      \ === true) {\n      throw new Error('Traccar did not complete its initial account registration.');\n    }\n    if (server?.registration)\
+      \ {\n      await request('/api/server', 'PUT', { ...server, registration: false });\n    }\n    console.log('Traccar\
+      \ interno validado. Administrador autenticado, sem modificar usuários ou credenciais existentes.');\n  }\n\n  main().catch((error)\
+      \ => {\n    // No passwords or cookies in logs, but retain the failure category.\n    console.error('Traccar bootstrap\
+      \ failed:', error instanceof Error ? error.message : 'unknown error');\n    process.exitCode = 1;\n  });\nNODE\ntouch\
+      \ /tmp/traccar-bootstrap-ready\nexec tail -f /dev/null\n"
     environment:
       TRACCAR_INTERNAL_URL: http://traccar:8082
       TRACCAR_ADMIN_EMAIL: ${TRACCAR_ADMIN_EMAIL:-connect-admin@localhost.invalid}
@@ -820,6 +785,55 @@ services:
       timeout: 3s
       retries: 12
       start_period: 5s
+    networks:
+    - fersoft-connect-develop-net
+    logging:
+      driver: json-file
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: ${DOCKER_LOG_MAX_FILE:-5}
+  traccar-db-prepare-fersoft-connect-develop:
+    container_name: traccar-db-prepare-fersoft-connect-develop
+    profiles:
+    - traccar
+    image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
+    pull_policy: always
+    restart: 'no'
+    entrypoint:
+    - /bin/bash
+    - -ec
+    command:
+    - "set -Eeuo pipefail\nmode=\"$$TRACCAR_DATABASE_MODE\"\n: \"$$TRACCAR_DATABASE_PASSWORD\"\nif [ \"$$mode\" = shared ];\
+      \ then\n  : \"$$POSTGRES_PASSWORD\"\n  export PGPASSWORD=\"$$POSTGRES_PASSWORD\"\n  ready=false\n  for attempt in $$(seq\
+      \ 1 60); do\n    if psql --no-password -X -qAt -h \"$$PRIMARY_POSTGRES_HOST\" -U \"$$POSTGRES_USERNAME\" -d postgres\
+      \ -c 'SELECT 1' 2>/dev/null | grep -qx 1; then\n      ready=true\n      break\n    fi\n    sleep 2\n  done\n  if [ \"\
+      $$ready\" != true ]; then\n    echo 'PostgreSQL principal indisponivel; Traccar nao iniciado.' >&2\n    exit 31\n  fi\n\
+      \  psql --no-password -X -q -v ON_ERROR_STOP=1 -v role_password=\"$$TRACCAR_DATABASE_PASSWORD\" -h \"$$PRIMARY_POSTGRES_HOST\"\
+      \ -U \"$$POSTGRES_USERNAME\" -d postgres <<'SQL'\nSELECT format('CREATE ROLE traccar LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE\
+      \ NOREPLICATION NOBYPASSRLS PASSWORD %L', :'role_password')\nWHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname\
+      \ = 'traccar') \\gexec\nSELECT 'CREATE DATABASE traccar OWNER traccar'\nWHERE NOT EXISTS (SELECT 1 FROM pg_database\
+      \ WHERE datname = 'traccar') \\gexec\n-- An existing Traccar role belongs to its owner: do not change its\n-- password\
+      \ or privileges automatically. Verify connectivity below.\nSQL\n  unset PGPASSWORD\n  PGPASSWORD=\"$$TRACCAR_DATABASE_PASSWORD\"\
+      \ psql --no-password -X -qAt -h \"$$PRIMARY_POSTGRES_HOST\" -U traccar -d traccar -c 'SELECT 1' | grep -qx 1\nelif [\
+      \ \"$$mode\" = dedicated ]; then\n  ready=false\n  for attempt in $$(seq 1 90); do\n    if PGPASSWORD=\"$$TRACCAR_DATABASE_PASSWORD\"\
+      \ psql --no-password -X -qAt -h \"$$LEGACY_POSTGRES_HOST\" -U traccar -d traccar -c 'SELECT 1' 2>/dev/null | grep -qx\
+      \ 1; then\n      ready=true\n      break\n    fi\n    sleep 2\n  done\n  if [ \"$$ready\" != true ]; then\n    echo\
+      \ 'Banco Traccar legado indisponivel; volume e dados preservados.' >&2\n    exit 32\n  fi\nelse\n  echo 'TRACCAR_DATABASE_MODE\
+      \ invalido: use shared ou dedicated.' >&2\n  exit 33\nfi\necho 'Banco Traccar verificado.'\n"
+    environment:
+      TRACCAR_DATABASE_MODE: ${TRACCAR_DATABASE_MODE:-dedicated}
+      TRACCAR_DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_USERNAME: ${POSTGRES_USERNAME:-argws_connect}
+      PRIMARY_POSTGRES_HOST: postgres-fersoft-connect-develop
+      LEGACY_POSTGRES_HOST: traccar-postgres-fersoft-connect-develop
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    tmpfs:
+    - /tmp
     networks:
     - fersoft-connect-develop-net
     logging:

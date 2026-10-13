@@ -77,7 +77,7 @@ jobs:
               },
           }
           core_resources = ('api', 'docs', 'postgres', 'redis', 'rabbitmq', 'minio')
-          optional_resources = ('nats', 'zookeeper', 'kafka', 'mysql', 'mysql-volume-init', 'traccar', 'traccar-postgres', 'traccar-bootstrap', 'volume-init', 'service-control')
+          optional_resources = ('nats', 'zookeeper', 'kafka', 'mysql', 'mysql-volume-init', 'traccar', 'traccar-postgres', 'traccar-db-prepare', 'traccar-bootstrap', 'volume-init')
           infra_images = {
               'postgres': 'ghcr.io/wkarts/argws-connect-postgres:15',
               'redis': 'ghcr.io/wkarts/argws-connect-redis:latest',
@@ -91,6 +91,7 @@ jobs:
               'traccar': 'ghcr.io/wkarts/argws-connect-traccar:6.15.3-alpine',
               'traccar-postgres': 'ghcr.io/wkarts/argws-connect-postgres:15',
               'traccar-bootstrap': 'ghcr.io/wkarts/argws-connect-node:22-bookworm-slim',
+              'traccar-db-prepare': 'ghcr.io/wkarts/argws-connect-postgres:15',
               'volume-init': 'ghcr.io/wkarts/argws-connect-node:22-bookworm-slim',
           }
 
@@ -169,39 +170,36 @@ jobs:
                       assert mount.get('type') == 'bind', f'{stack}: {service_name} deve usar bind mount'
 
               api_service = full['services'][f'api-{suffix}']
-              for resource in ('traccar', 'traccar-postgres', 'traccar-bootstrap'):
+              for resource in ('traccar', 'traccar-db-prepare', 'traccar-bootstrap'):
                   name = f'{resource}-{suffix}'
                   cfg = full['services'][name]
                   assert cfg.get('profiles') == ['traccar'], f'{stack}: {name} deve ser opcional'
                   assert name not in api_service.get('depends_on', {}), f'{stack}: Traccar nao pode bloquear a API'
                   assert not cfg.get('privileged') and not cfg.get('network_mode'), f'{stack}: Traccar deve usar somente a rede interna'
 
-              dedicated = full['services'][f'traccar-postgres-{suffix}']
-              assert dedicated.get('volumes'), f'{stack}: dados do Traccar devem ter volume persistente'
-              assert any('traccar-postgres' in str(mount.get('source', '')) for mount in dedicated.get('volumes', [])), (
-                  f'{stack}: volume dedicado do Traccar ausente'
+              # Dedicated Traccar PostgreSQL remains available only for legacy
+              # stacks; new installations use an isolated logical database on
+              # the primary PostgreSQL server, with an ephemeral setup job.
+              legacy = full['services'][f'traccar-postgres-{suffix}']
+              assert legacy.get('profiles') == [env.get('TRACCAR_LEGACY_DB_PROFILE', 'traccar')], (
+                  f'{stack}: legacy Traccar database must have an explicit profile'
               )
-              assert full['services'][f'traccar-{suffix}']['depends_on'][f'traccar-postgres-{suffix}']['condition'] == 'service_healthy', (
-                  f'{stack}: Traccar deve aguardar seu PostgreSQL dedicado'
+              setup = full['services'][f'traccar-db-prepare-{suffix}']
+              assert setup.get('restart') == 'no', f'{stack}: DB setup must be one-shot'
+              assert setup.get('read_only') is True and not setup.get('volumes'), (
+                  f'{stack}: Traccar preparation may not mount database volumes'
               )
-              assert f'traccar-db-prepare-{suffix}' not in full['services'], (
-                  f'{stack}: job de banco compartilhado nao deve permanecer no modo dedicado'
+              assert full['services'][f'traccar-{suffix}']['depends_on'][f'traccar-db-prepare-{suffix}']['condition'] == 'service_completed_successfully', (
+                  f'{stack}: Traccar must await database provisioning'
               )
 
-              controller = full['services'][f'service-control-{suffix}']
-              assert controller.get('profiles') == ['control'], f'{stack}: controller must be optional'
-              assert controller.get('read_only') is True
-              assert 'ALL' in controller.get('cap_drop', [])
-              assert 'no-new-privileges:true' in controller.get('security_opt', [])
-              assert not controller.get('ports'), f'{stack}: Docker controller may not publish a host port'
-              assert any(m.get('source') == '/var/run/docker.sock' for m in controller.get('volumes', []))
-              for name, cfg in full['services'].items():
-                  if name != f'service-control-{suffix}':
-                      assert all(m.get('source') != '/var/run/docker.sock' for m in cfg.get('volumes', [])), (
-                          f'{stack}: only the controller may hold docker.sock: {name}'
-                      )
-              expected_control_image = 'ghcr.io/wkarts/argws-connect-service-control:' + ('develop' if stack == 'develop' else 'main')
-              assert controller.get('image') == expected_control_image, f'{stack}: controller channel incorrect'
+              # Service toggles are defined exclusively by Compose and .env.
+              # Neither the API nor auxiliary services need Docker Engine access.
+              for service_name, cfg in full['services'].items():
+                  assert all(m.get('source') != '/var/run/docker.sock'
+                             for m in cfg.get('volumes', [])), (
+                      f'{stack}: acesso indevido ao Docker pelo serviço {service_name}'
+                  )
 
               mysql = full['services'][f'mysql-{suffix}']
               assert mysql.get('profiles') == ['mysql'], f'{stack}: MySQL auxiliar deve ser opcional'

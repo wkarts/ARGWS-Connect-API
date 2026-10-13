@@ -52,14 +52,16 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
         self.assertEqual(environment['OPERATIONS_ENABLED'], 'true')
         for key in (
             'NATS_ENABLED', 'KAFKA_ENABLED', 'KAFKA_AUTO_CREATE_TOPICS',
-            'TRACCAR_ENABLED',
-            'TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED',
-            'MANAGER_FEATURE_TRANSCRIPTION', 'DICTATION_ENABLED',
+            'SQS_ENABLED', 'PUSHER_ENABLED',
         ):
             self.assertEqual(environment[key], 'false', key)
+        for key in ('TRACCAR_ENABLED', 'TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED',
+                    'MANAGER_FEATURE_TRANSCRIPTION', 'DICTATION_ENABLED'):
+            self.assertEqual(environment[key], 'false', key)
         self.assertEqual(environment['TRACCAR_MODE'], 'disabled')
-        for removed in ('TRACCAR_DATABASE_MODE', 'TRACCAR_DATABASE_HOST', 'TRACCAR_LEGACY_DB_PROFILE'):
-            self.assertNotIn(removed, environment)
+        self.assertEqual(environment['TRACCAR_DATABASE_MODE'], 'shared')
+        self.assertEqual(environment['TRACCAR_DATABASE_HOST'], 'postgres-fersoft-connect-production')
+        self.assertEqual(environment['TRACCAR_LEGACY_DB_PROFILE'], 'traccar-dedicated')
         self.assertEqual(environment['MYSQL_SERVICE_ENABLED'], 'false')
         self.assertEqual(environment['TRACCAR_REPLICAS'], '0')
         self.assertEqual(environment['FINDHUB_MIN_TRACKING_INTERVAL_SECONDS'], '30')
@@ -77,20 +79,15 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
             'mysql-fersoft-connect-production', 'zookeeper-fersoft-connect-production',
             'kafka-fersoft-connect-production', 'traccar-fersoft-connect-production',
             'traccar-postgres-fersoft-connect-production',
+            'traccar-db-prepare-fersoft-connect-production',
             'traccar-bootstrap-fersoft-connect-production', 'volume-init-fersoft-connect-production',
             'mysql-volume-init-fersoft-connect-production',
             'transcription-service-fersoft-connect-production',
-            'service-control-fersoft-connect-production',
         }
         self.assertEqual(set(services), expected)
-        controller = services['service-control-fersoft-connect-production']
-        self.assertEqual(controller['profiles'], ['control'])
-        self.assertFalse(controller.get('ports'))
-        self.assertTrue(controller['read_only'])
-        self.assertIn('ALL', controller['cap_drop'])
-        self.assertTrue(any('/var/run/docker.sock' in str(volume) for volume in controller['volumes']))
-        self.assertFalse(any('/var/run/docker.sock' in str(volume)
-                             for volume in services['api-fersoft-connect-production']['volumes']))
+        self.assertFalse(any('docker.sock' in str(volume)
+                             for service in services.values()
+                             for volume in service.get('volumes', [])))
 
         # Optional engines remain shipped, with explicit Compose profiles.
         optional_profiles = {
@@ -98,7 +95,7 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
             'zookeeper': ['kafka', 'extended'],
             'kafka': ['kafka', 'extended'],
             'traccar': ['traccar'],
-            'traccar-postgres': ['traccar'],
+            'traccar-db-prepare': ['traccar'],
             'traccar-bootstrap': ['traccar'],
             'transcription-service': ['transcription'],
         }
@@ -113,9 +110,10 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
             services['operations-fersoft-connect-production']['profiles'], ['operations']
         )
         self.assertEqual(services['mysql-fersoft-connect-production']['profiles'], ['mysql'])
-        self.assertEqual(services['traccar-postgres-fersoft-connect-production']['profiles'], ['traccar'])
-        self.assertEqual(services['traccar-fersoft-connect-production']['depends_on']['traccar-postgres-fersoft-connect-production']['condition'], 'service_healthy')
-        self.assertEqual(services['traccar-fersoft-connect-production']['environment']['DATABASE_URL'], 'jdbc:postgresql://traccar-postgres-fersoft-connect-production:5432/traccar')
+        self.assertEqual(services['traccar-db-prepare-fersoft-connect-production']['profiles'], ['traccar'])
+        self.assertEqual(services['traccar-postgres-fersoft-connect-production']['profiles'], ['${TRACCAR_LEGACY_DB_PROFILE:-traccar}'])
+        self.assertEqual(services['traccar-fersoft-connect-production']['depends_on']['traccar-db-prepare-fersoft-connect-production']['condition'], 'service_completed_successfully')
+        self.assertIn('${TRACCAR_DATABASE_HOST:-traccar-postgres-fersoft-connect-production}', services['traccar-fersoft-connect-production']['environment']['DATABASE_URL'])
         self.assertNotIn('mysql', environment['COMPOSE_PROFILES'].split(','))
         self.assertNotIn('profiles', services['postgres-fersoft-connect-production'])
         self.assertNotIn('ports', services['docs-fersoft-connect-production'])
@@ -172,7 +170,7 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
         self.assertEqual(bootstrap['restart'], 'unless-stopped')
         self.assertIn('traccar-bootstrap-ready', command_text(bootstrap))
 
-    def test_develop_transcription_is_opt_in_with_its_compose_profile(self):
+    def test_develop_transcription_is_available_but_not_started_by_default(self):
         environment = env_values(ROOT / 'deploy/develop/env.example')
         profiles = [item.strip() for item in environment['COMPOSE_PROFILES'].split(',') if item.strip()]
         self.assertNotIn('transcription', profiles)
@@ -276,7 +274,7 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
         self.assertNotIn('/scripts/', raw)
         self.assertNotIn('../', raw)
 
-    def test_all_core_database_examples_stay_on_without_exposing_optional_engines(self):
+    def test_postgres_default_and_heavy_services_optional(self):
         source = load('sync_core_database_env', ROOT / 'scripts/sync-core-database-env.py')
         for relative, expected in source.generate().items():
             with self.subTest(path=relative):
@@ -285,10 +283,13 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
                 profiles = env['COMPOSE_PROFILES'].split(',')
                 self.assertNotIn('mysql', profiles)
                 self.assertEqual(env['MYSQL_SERVICE_ENABLED'], 'false')
-                for key in ('KAFKA_ENABLED', 'NATS_ENABLED', 'TRACCAR_ENABLED', 'PUSHER_ENABLED', 'SQS_ENABLED'):
+                for key in ('KAFKA_ENABLED', 'NATS_ENABLED', 'PUSHER_ENABLED', 'SQS_ENABLED'):
                     if key in env:
                         self.assertEqual(env[key], 'false', (relative, key))
                 self.assertNotIn('transcription', profiles)
+                self.assertNotIn('traccar', profiles)
+                self.assertEqual(env['TRACCAR_ENABLED'], 'false')
+                self.assertEqual(env['SPEECH_ENABLED'], 'false')
 
     def test_fersoft_generator_is_synchronized(self):
         sync = load('sync_fersoft', ROOT / 'scripts/sync-fersoft-deployments.py')
