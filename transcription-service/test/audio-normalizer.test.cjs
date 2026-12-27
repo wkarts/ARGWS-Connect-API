@@ -6,7 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { decodeNormalizedWav, speechWindow, isDigitalSilence } = require('../src/audio-normalizer');
 const { createProvider, decodeAudio } = require('../src/provider');
-const { wavBuffer } = require('../src/whisper-cpp');
+const { wav } = require('../src/cloud-provider');
+const wavBuffer = (samples) => wav(samples,samples.length);
 
 async function fixture(t, samples = Float32Array.from({ length: 16000 * 2 }, (_, i) => Math.sin(i / 8) / 4)) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'speech-fast-test-'));
@@ -89,7 +90,7 @@ test('overlap is capped to half a window, avoiding one-sample advancement', () =
 
 test('silent windows advance durable checkpoints without inference; quiet speech is retained', async () => {
   let calls = 0;
-  const config = { provider: 'local', engine: 'whisper.cpp', chunkSeconds: 5, strideSeconds: 1, skipDigitalSilence: true };
+  const config = { provider: 'openai', engine: 'openai', chunkSeconds: 5, strideSeconds: 1, skipDigitalSilence: true };
   let samples = new Float32Array(5 * 16000 + 1);
   const provider = createProvider(config, { decodeAudio: async () => ({ samples }),
     createPipeline: async () => async () => { calls += 1; return { text: 'olá' }; } });
@@ -101,7 +102,7 @@ test('silent windows advance durable checkpoints without inference; quiet speech
 });
 
 test('all-silent audio reports NO_SPEECH and performs zero ASR calls', async () => {
-  const provider = createProvider({ provider: 'local', skipDigitalSilence: true }, {
+  const provider = createProvider({ provider: 'openai', skipDigitalSilence: true }, {
     decodeAudio: async () => ({ samples: new Float32Array(16000) }),
     createPipeline: async () => { throw new Error('Must not allocate a model for silence'); },
   });
@@ -111,7 +112,7 @@ test('all-silent audio reports NO_SPEECH and performs zero ASR calls', async () 
 test('short dictation windows keep duration, source identity and checkpoint compatibility', async (t) => {
   const { file } = await fixture(t, new Float32Array(16000 * 12).fill(.2));
   const windows = [];
-  const provider = createProvider({ provider: 'local', pcmFastPath: true, chunkSeconds: 30, strideSeconds: 5,
+  const provider = createProvider({ provider: 'openai', pcmFastPath: true, chunkSeconds: 30, strideSeconds: 5,
     dictationChunkSeconds: 5, dictationStrideSeconds: 1 }, {
     createPipeline: async () => async samples => { windows.push(samples.length); return { text: 'fala' }; },
   });

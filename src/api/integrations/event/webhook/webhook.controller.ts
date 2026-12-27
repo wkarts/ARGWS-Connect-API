@@ -13,6 +13,7 @@ import * as jwt from 'jsonwebtoken';
 
 import { diagnostics } from '../../../../diagnostics/diagnostics.service';
 import { EmitData, EventController, EventControllerInterface } from '../event.controller';
+import { filterWebhookPayload, normalizeWebhookNumbers } from './webhook-phone-filter';
 
 export class WebhookController extends EventController implements EventControllerInterface {
   private readonly logger = new Logger('WebhookController');
@@ -46,8 +47,40 @@ export class WebhookController extends EventController implements EventControlle
       throw new BadRequestException('Cada destino adicional ativo precisa de uma URL HTTP ou HTTPS válida.');
     }
 
+    const normalizeNumbers = (values: unknown) => {
+      try {
+        return normalizeWebhookNumbers(values);
+      } catch (error) {
+        throw new BadRequestException((error as Error).message);
+      }
+    };
+    const phoneNumbers = config.phoneNumbers === undefined ? undefined : normalizeNumbers(config.phoneNumbers);
     const instance = this.monitor.waInstances[instanceName];
     const events = config.enabled && !config.events?.length ? EventController.events : (config.events ?? []);
+    const previous =
+      config.additionalTargets === undefined
+        ? null
+        : await this.prisma.webhook.findUnique({
+            where: { instanceId: instance.instanceId },
+          });
+    const previousTargets = Array.isArray(previous?.additionalTargets)
+      ? (previous.additionalTargets as AdditionalWebhookTarget[])
+      : [];
+    const hasPreviousFilters = previousTargets.some(
+      (target) => Array.isArray(target.phoneNumbers) && target.phoneNumbers.length,
+    );
+    const targetNumbers = (target: AdditionalWebhookTarget) => {
+      if (target.phoneNumbers !== undefined) return normalizeNumbers(target.phoneNumbers);
+      if (!hasPreviousFilters) return undefined;
+      const matches = previousTargets.filter(
+        (old) => old.url === target.url.trim() && (old.name || '') === (target.name?.trim() || ''),
+      );
+      if (matches.length !== 1)
+        throw new BadRequestException(
+          'Informe phoneNumbers explicitamente ao alterar um destino com filtros existentes.',
+        );
+      return normalizeNumbers(matches[0].phoneNumbers ?? []);
+    };
     const additionalTargets = config.additionalTargets?.map((target) => ({
       name: target.name?.trim() || '',
       enabled: target.enabled,
@@ -55,6 +88,7 @@ export class WebhookController extends EventController implements EventControlle
       headers: target.headers ?? {},
       byEvents: target.byEvents ?? false,
       events: target.events?.length ? target.events : EventController.events,
+      phoneNumbers: targetNumbers(target) ?? [],
     }));
 
     const result = await this.prisma.webhook.upsert({
@@ -68,6 +102,7 @@ export class WebhookController extends EventController implements EventControlle
         headers: config.headers,
         webhookBase64: config.base64,
         webhookByEvents: config.byEvents,
+        ...(phoneNumbers !== undefined ? { phoneNumbers: phoneNumbers as Prisma.InputJsonValue } : {}),
         // Legacy clients omit this field; their updates must not remove existing destinations.
         ...(additionalTargets !== undefined ? { additionalTargets: additionalTargets as Prisma.InputJsonValue } : {}),
       },
@@ -79,6 +114,7 @@ export class WebhookController extends EventController implements EventControlle
         headers: config.headers,
         webhookBase64: config.base64,
         webhookByEvents: config.byEvents,
+        phoneNumbers: (phoneNumbers ?? []) as Prisma.InputJsonValue,
         additionalTargets: (additionalTargets ?? []) as Prisma.InputJsonValue,
       },
     });
@@ -136,14 +172,17 @@ export class WebhookController extends EventController implements EventControlle
         headers: instance.headers as Record<string, string>,
         byEvents: instance.webhookByEvents,
         events: instance.events as string[],
+        phoneNumbers: instance.phoneNumbers as string[],
       };
       const additional = Array.isArray(instance.additionalTargets)
         ? (instance.additionalTargets as AdditionalWebhookTarget[])
         : [];
       for (const target of [primary, ...additional]) {
         if (!target.enabled || !target.url || (target.events?.length && !target.events.includes(we))) continue;
+        const targetPayload = filterWebhookPayload(payload, we, target.phoneNumbers);
+        if (!targetPayload) continue;
         deliveries.push(
-          this.deliverTarget(target, payload, transformedWe, origin, serverUrl, enabledLog, webhookConfig),
+          this.deliverTarget(target, targetPayload, transformedWe, origin, serverUrl, enabledLog, webhookConfig),
         );
       }
     }

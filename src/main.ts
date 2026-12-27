@@ -195,9 +195,7 @@ async function bootstrap() {
     if (stopping) return;
     stopping = true;
     logger.info('Shutdown initiated: ' + signal);
-    eventManager.kafka.status = false;
     eventManager.rabbitmq.status = false;
-    eventManager.nats.status = false;
     const httpClosed = new Promise<void>((resolve) => {
       server.close(() => resolve());
     });
@@ -212,16 +210,7 @@ async function bootstrap() {
       server.closeAllConnections?.();
     }
     await Promise.race([
-      Promise.allSettled([
-        transcriptionService.shutdown(),
-        eventManager.kafka.disable(),
-        eventManager.rabbitmq.cleanup(),
-        (async () => {
-          const connection = eventManager.nats.natsClient;
-          eventManager.nats.natsClient = null;
-          if (connection) await connection.drain();
-        })(),
-      ]).then(() => undefined),
+      Promise.allSettled([transcriptionService.shutdown(), eventManager.rabbitmq.cleanup()]).then(() => undefined),
       elapsed(25_000),
     ]);
     await Promise.race([diagnostics.flush(), elapsed(8_000)]).catch(() => undefined);

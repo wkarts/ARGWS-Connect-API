@@ -94,7 +94,7 @@ const linked = computed(() => auth.value?.linked === true)
 const authRequiresRenewal = computed(() => linked.value && auth.value?.state === 'AUTH_REQUIRED')
 const trackingCount = computed(() => devices.value.filter(d => d.trackingEnabled).length)
 const editor = ref<any>(null)
-const eventTransports = ['webhook','websocket','rabbitmq','nats','sqs','kafka','pusher'] as const
+const eventTransports = ['webhook','websocket','rabbitmq','sqs','pusher'] as const
 const eventTransport = computed<InstanceConfigKey>(() => eventTransports.includes(route.query.transport as any) ? route.query.transport as InstanceConfigKey : 'webhook')
 const navigation = computed(() => [
   { key:'dispositivos', label:'Dispositivos', icon:'channels', description:'Catálogo e localização dos dispositivos desta conta.' },
@@ -103,7 +103,7 @@ const navigation = computed(() => [
   { key:'historico', label:'Histórico', icon:'list', description:'Consultar as posições armazenadas por período.' },
   ...(featureEnabled('traccar', false) ? [{ key:'integracoes', label:'Traccar', icon:'workflow', description:'Conexão com o serviço interno ou externo.' }] : []),
   ...(protocolInventory.value ? [{ key:'protocol-lab', label:'Protocol Lab', icon:'workflow', description:'Capturas, requests, schemas e pacotes forenses do Find Hub.' }] : []),
-  ...eventTransports.filter(transport => !['kafka','nats','pusher','sqs'].includes(transport) || featureEnabled(transport, false)).map(transport => ({ key:'eventos', transport, label:({webhook:'Webhooks',websocket:'WebSocket',rabbitmq:'RabbitMQ',nats:'NATS',sqs:'SQS',kafka:'Kafka',pusher:'Pusher'})[transport], icon:'workflow', description:'Entrega de eventos de localização.' })),
+  ...eventTransports.filter(transport => !['pusher','sqs'].includes(transport) || featureEnabled(transport, false)).map(transport => ({ key:'eventos', transport, label:({webhook:'Webhooks',websocket:'WebSocket',rabbitmq:'RabbitMQ',sqs:'SQS',pusher:'Pusher'})[transport], icon:'workflow', description:'Entrega de eventos de localização.' })),
 ])
 const activeNavigation = computed(() => navigation.value.find(item => item.key === section.value && (!('transport' in item) || item.transport === eventTransport.value)))
 const editableSection = computed(() => ['configuracao','integracoes','eventos'].includes(section.value))

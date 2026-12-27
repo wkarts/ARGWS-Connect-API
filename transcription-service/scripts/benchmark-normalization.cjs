@@ -7,7 +7,8 @@ const { performance } = require('node:perf_hooks');
 const { createHash } = require('node:crypto');
 const { decodeAudio } = require('../src/provider');
 const { decodeNormalizedWav } = require('../src/audio-normalizer');
-const { wavBuffer } = require('../src/whisper-cpp');
+const { wav } = require('../src/cloud-provider');
+const wavBuffer = (samples) => wav(samples,samples.length);
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);

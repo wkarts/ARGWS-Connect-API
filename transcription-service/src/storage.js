@@ -7,7 +7,6 @@ const path = require('node:path');
 const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { createHash } = require('node:crypto');
-const { verifyModelDirectory } = require('./model-checksum');
 const Minio = require('minio');
 
 function createClient(config) {
@@ -118,7 +117,6 @@ async function cleanup(directory) {
 module.exports = {
   createClient,
   objectKey,
-  verifyModelDirectory,
   downloadObjectToFile,
   writeBufferToTemp,
   cleanup,

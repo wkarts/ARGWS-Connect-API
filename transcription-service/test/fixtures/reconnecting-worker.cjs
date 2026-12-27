@@ -51,7 +51,7 @@ async function connectBroker() {
 }
 
 const worker = new SpeechCoordinator({
-  enabled: true, provider: 'local', mode: 'pool', modes: ['dictation', 'transcription'],
+  enabled: true, provider: 'openai', mode: 'pool', modes: ['dictation', 'transcription'],
   local: { model: 'fixture-model' },
   rabbitmq: { uri: 'amqp://fixture', exchange: 'fixture' },
   s3: { endpoint: '127.0.0.1', port: 9000, useSSL: false, accessKey: 'fixture', secretKey: 'fixture-secret' },

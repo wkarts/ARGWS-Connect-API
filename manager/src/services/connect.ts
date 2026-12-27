@@ -63,7 +63,6 @@ export const connect = {
   logout: (): Promise<any> => invoke('logout'),
   embeddingSettings: (): Promise<ManagerEmbeddingSettings> => invoke('embeddingSettings'),
   saveEmbeddingSettings: (data: { version: number; enabled: boolean; allowedOrigins: string[] }): Promise<ManagerEmbeddingSettings> => invoke('saveEmbeddingSettings', data),
-  traccarOverview: (): Promise<{ server: any; devices: any[]; positions: any[]; refreshedAt: string; map?: { tileUrl: string } }> => invoke('traccarOverview'),
   storageOverview: (instanceId?: string): Promise<ManagerStorageOverview> => invoke('storageOverview', instanceId),
   storagePolicy: (): Promise<StorageCleanupPolicy> => invoke('storagePolicy'),
   saveStoragePolicy: (data: StorageCleanupPolicy & { confirmation?: string }): Promise<StorageCleanupPolicy> => invoke('saveStoragePolicy', data),

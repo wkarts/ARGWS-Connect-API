@@ -2,11 +2,7 @@
 
 ## Objetivo
 
-Kafka/ZooKeeper, Traccar, NATS e transcrição continuam opcionais. Pusher e
-SQS são integrados ao runtime da API e não possuem containers próprios.
-PostgreSQL é o banco padrão da Connect|API. MySQL permanece uma alternativa
-compatível, desativada por padrão no perfil opcional `mysql`. Nenhum dos dois
-pode ser parado pelo Manager ou pelo controlador Docker.
+Infraestrutura base com PostgreSQL e serviços essenciais. Operations, MySQL, transcrição cloud, Pusher e SQS são opcionais, selecionados por configuração. O Traccar interno e os brokers Kafka/NATS/ZooKeeper foram retirados; Find Hub pode usar um Traccar externo sem modificar os outros serviços.
 
 ## Zero instalação no host Linux
 
@@ -55,38 +51,9 @@ aceita nomes de containers, imagens, comandos ou caminhos enviados
 pelo navegador. Mantenha acesso root/administrador restrito ao host e à
 configuração Compose; não exponha a rede interna do controlador.
 
-## Bancos de dados: modo novo e compatibilidade legada
+## Banco de dados
 
-O PostgreSQL da Connect|API é o servidor padrão, sem alteração de migrations.
-MySQL é um provedor alternativo, iniciado apenas com o perfil `mysql`
-e `DATABASE_PROVIDER=mysql` numa implantação já preparada para esse provedor.
-Nunca altere o provedor do banco sem migração explícita de dados.
-
-Em instalações **novas**, o Traccar utiliza o banco lógico `traccar`
-e um usuário independente dentro do PostgreSQL principal. O Compose inclui
-um job temporário `traccar-db-prepare`, iniciado com o perfil `traccar`,
-que cria o banco/usuário se ausentes, valida suas permissões e encerra.
-Não há segundo servidor PostgreSQL persistente nesse modo.
-
-```dotenv
-TRACCAR_DATABASE_MODE=shared
-TRACCAR_DATABASE_HOST=postgres-argws-connect-production
-TRACCAR_LEGACY_DB_PROFILE=traccar-dedicated
-```
-
-O hostname deve corresponder ao serviço PostgreSQL da distribuição usada.
-Develop, FERSOFT e outros projetos possuem nomes específicos nos exemplos.
-
-Instalações antigas sem `TRACCAR_DATABASE_MODE` permanecem
-**automaticamente no modo `dedicated`**: preservam o container
-`traccar-postgres`, seu volume, role, senha e dados originais.
-Não executamos migração automática nem modificamos o volume legado.
-Para converter dados existentes a um PostgreSQL compartilhado serão
-necessários backup, restauração, auditoria, testes de integridade e rollback
-separados da atualização do código.
-
-O Swarm mantém temporariamente o modo dedicado, pois depende de
-um contrato próprio de orquestração, não do controlador Docker Compose.
+PostgreSQL é o padrão. MySQL permanece alternativa compatível com seus próprios schemas e migrations; selecionar o perfil mysql não migra dados ou converte o banco existente. Não criar ou remover volumes durante a atualização. O banco do Traccar externo é administrado fora desta stack.
 
 ## Manager como configuração principal
 
@@ -96,7 +63,7 @@ seus padrões de código já são `false`. O Manager é responsável pelas
 mudanças cotidianas e mantém escolhas persistidas com controle de versão.
 
 Para compatibilidade ou diagnóstico, é possível adicionar manualmente
-`TRACCAR_ENABLED`, `KAFKA_ENABLED`, `NATS_ENABLED`,
+`TRACCAR_ENABLED` (externo),
 `SQS_ENABLED`, `PUSHER_ENABLED`, `SPEECH_ENABLED` e
 `TRANSCRIPTION_ENABLED` ao `.env`. Tais valores se aplicam à
 inicialização quando ainda não existe preferência administrativa salva.
@@ -128,7 +95,7 @@ Primeiro faça o pull das imagens e suba o controlador junto da stack
 com `docker compose --profile control up -d service-control`,
 respeitando o nome exato da variante de Compose.
 A operação não necessita de outro arquivo no host e não exige que
-os serviços Kafka/Traccar/transcrição estejam iniciados.
+a transcrição ou integrações externas estejam habilitadas.
 Depois disso o Manager controla a ativação dos módulos. As escolhas salvas
 no banco de dados prevalecem sobre os flags de ativação antigos do `.env`.
 O `.env` permanece como fallback para instalações sem uma escolha persistida.

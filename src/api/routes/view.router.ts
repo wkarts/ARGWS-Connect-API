@@ -1,6 +1,5 @@
 import { RouterBroker } from '@api/abstract/abstract.router';
 import { ManagerEmbeddingService } from '@api/services/manager-embedding.service';
-import { traccarManagerPortalEnabled } from '@api/services/traccar-manager.service';
 import { managerFeatures } from '@config/manager-features.config';
 import { internalDocsTarget } from '@utils/internalDocsTarget';
 import { type ManagerFramePolicy, managerFramePolicy } from '@utils/managerFramePolicy';
@@ -36,8 +35,8 @@ function managerRuntimeConfig(embedding: ManagerFramePolicy = managerFramePolicy
     requestTimeoutMs: Number.parseInt(process.env.MANAGER_REQUEST_TIMEOUT_MS || '30000', 10) || 30000,
     authMode: process.env.MANAGER_AUTH_MODE === 'account' ? 'account' : 'access-code',
     appVersion: applicationVersion,
+    features: { ...managerFeatures(), traccar: false },
     embedding,
-    features: { ...managerFeatures(), traccar: traccarManagerPortalEnabled() },
   };
   return base;
 }

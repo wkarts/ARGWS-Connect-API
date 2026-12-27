@@ -14,8 +14,6 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV_KEYS = {
     'COMPOSE_PROFILES': 'operations',
     'OPERATIONS_ENABLED': 'true',
-    'NATS_ENABLED': 'false',
-    'KAFKA_ENABLED': 'false',
     'MYSQL_SERVICE_ENABLED': 'false',
     'OPERATIONS_AGENT_URL': 'http://operations:8092',
     'OPERATIONS_INTERNAL_TOKEN': 'CHANGE_ME_OPERATIONS_INTERNAL_TOKEN',
@@ -270,13 +268,9 @@ def generate(root):
         speech_enabled = False
         for flag in ('TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED', 'DICTATION_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION'):
             template = set_env_value(template, flag, str(speech_enabled).lower())
-        template = set_env_value(template, 'TRANSCRIPTION_PROVIDER', 'local')
+        template = set_env_value(template, 'TRANSCRIPTION_PROVIDER', 'openai')
         template = set_env_value(template, 'TRACCAR_ENABLED', 'false')
         template = set_env_value(template, 'TRACCAR_MODE', 'disabled')
-        template = set_env_value(template, 'TRACCAR_REPLICAS', '0')
-        template = set_env_value(template, 'NATS_ENABLED', 'false')
-        template = set_env_value(template, 'KAFKA_ENABLED', 'false')
-        template = set_env_value(template, 'KAFKA_AUTO_CREATE_TOPICS', 'false')
         template = set_env_value(template, 'MYSQL_SERVICE_ENABLED', 'false')
         template = set_env_value(template, 'SQS_ENABLED', 'false')
         template = set_env_value(template, 'PUSHER_ENABLED', 'false')
@@ -302,9 +296,6 @@ def generate(root):
     from runpy import run_path
     findhub = run_path(str(root / 'scripts/sync-findhub-deployments.py'))
     additions = findhub['generate'](root, overrides=outputs)
-    outputs.update({path: content for path, content in additions.items() if path in outputs})
-    traccar = run_path(str(root / 'scripts/sync-traccar-deployments.py'))
-    additions = traccar['generate'](root, overrides=outputs)
     outputs.update({path: content for path, content in additions.items() if path in outputs})
 
     return outputs

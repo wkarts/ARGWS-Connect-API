@@ -35,12 +35,13 @@ class SpeechDeploymentTests(unittest.TestCase):
    self.assertEqual(service['cpus'],'${SPEECH_SERVICE_CPUS:-1.00}')
    self.assertEqual(service['pids_limit'],128)
    self.assertTrue(service['read_only']);self.assertTrue(service['init'])
-   self.assertEqual(service['environment']['SPEECH_ENGINE'],'${SPEECH_ENGINE:-whisper.cpp}')
+   self.assertIn('openai',service['environment']['SPEECH_PROVIDER'])
    self.assertEqual(service['environment']['SPEECH_MODEL_KEEP_WARM'],'${SPEECH_MODEL_KEEP_WARM:-false}')
    for other,value in services.items():
     if other != name:self.assertNotIn(name,value.get('depends_on',{}),(p,other))
    api=next(v for k,v in services.items() if k=='api' or k.startswith('api-'))
-   self.assertEqual(api['environment']['SPEECH_ENGINE'],service['environment']['SPEECH_ENGINE'])
+   self.assertNotIn('SPEECH_ENGINE',api['environment'])
+   self.assertFalse(any(':/models' in str(v) for v in api.get('volumes',[]) or []))
   self.assertEqual(len(checked),11,checked)
   self.assertIn('deploy/canary/compose.yaml',checked)
   self.assertIn('deploy/fersoft/develop/compose.yaml',checked)
@@ -55,11 +56,11 @@ class SpeechDeploymentTests(unittest.TestCase):
    values=dict(line.split('=',1) for line in text.splitlines() if line and not line.startswith('#') and '=' in line)
    if 'SPEECH_ENABLED' not in values:continue
    count+=1
-   for key in ['SPEECH_ENABLED','TRANSCRIPTION_ENABLED','DICTATION_ENABLED','MANAGER_FEATURE_TRANSCRIPTION','SPEECH_MODEL_AUTO_PROVISION']:
+   for key in ['SPEECH_ENABLED','TRANSCRIPTION_ENABLED','DICTATION_ENABLED','MANAGER_FEATURE_TRANSCRIPTION']:
     self.assertEqual(values[key],'false',(p,key))
    self.assertNotIn('transcription',values.get('COMPOSE_PROFILES','').split(','))
-   self.assertEqual(values['SPEECH_ENGINE'],'whisper.cpp')
-   self.assertEqual(values['SPEECH_MODEL'],'whisper-base-q5_1')
+   self.assertEqual(values['SPEECH_PROVIDER'],'openai')
+   self.assertEqual(values['SPEECH_MODEL'],'whisper-1')
   self.assertGreaterEqual(count,13)
  def test_disabled_runtime_opens_no_model_or_network_and_needs_no_dependencies(self):
   # Empty environment plus invalid broker/model prove opt-out before dependency load.

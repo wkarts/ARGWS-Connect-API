@@ -40,7 +40,5 @@ printf ',transcription:%s' "$(boolean "${MANAGER_FEATURE_TRANSCRIPTION-}" "false
 printf ',dictation:%s' "$(boolean "${DICTATION_ENABLED-}" "false")" >> "$tmp"
 printf ',pusher:%s' "$(boolean "${PUSHER_ENABLED-}" "false")" >> "$tmp"
 printf ',sqs:%s' "$(boolean "${SQS_ENABLED-}" "false")" >> "$tmp"
-printf ',nats:%s' "$(boolean "${NATS_ENABLED-}" "false")" >> "$tmp"
-printf ',kafka:%s' "$(boolean "${KAFKA_ENABLED-}" "false")" >> "$tmp"
 printf '})});\n' >> "$tmp"
 mv "$tmp" "$output"

@@ -94,10 +94,10 @@ function safeModel(value: unknown): string {
   return requested;
 }
 function providerValue(): string {
-  const provider = String(process.env.SPEECH_PROVIDER || process.env.TRANSCRIPTION_PROVIDER || 'local')
+  const provider = String(process.env.SPEECH_PROVIDER || process.env.TRANSCRIPTION_PROVIDER || 'openai')
     .trim()
     .toLowerCase();
-  if (!['local', 'transformers', 'whisper.cpp'].includes(provider))
+  if (!['openai', 'google'].includes(provider))
     throw new TranscriptionServiceError('Provider de fala não suportado. Configure um adaptador explicitamente.', 409);
   return provider;
 }
@@ -153,7 +153,6 @@ export class TranscriptionService {
   private staleRecoveryTimer: NodeJS.Timeout | null = null;
   private staleRecoveryInFlight = false;
   private staleRecoveryCursor: string | undefined;
-  private modelBootstrapStarted = false;
 
   constructor(private readonly prismaRepository: PrismaRepository) {
     this.durable = new SpeechDurableService(prismaRepository, (job) => this.jobPayload(job));
@@ -168,7 +167,6 @@ export class TranscriptionService {
     // Disabling new speech submissions does not suspend retention of existing audio.
     if (this.sourceStorage.enabled()) this.startSourceCleanup();
     if (!this.isEnabled()) return;
-    this.startDefaultModelDownload();
     this.startStaleRecovery();
     if (!enabledValue(process.env.RABBITMQ_ENABLED, true)) return;
     if (this.initializing) return this.initializing;
@@ -201,16 +199,6 @@ export class TranscriptionService {
     if (connection) await connection.close().catch(() => undefined);
   }
 
-  private startDefaultModelDownload() {
-    if (this.modelBootstrapStarted || !enabledValue(process.env.SPEECH_MODEL_AUTO_PROVISION)) return;
-    this.modelBootstrapStarted = true;
-    void this.modelDownloadService
-      .status()
-      .then(async (status) => {
-        if (status.available && !status.installed) await this.modelDownloadService.start(status.id);
-      })
-      .catch((error) => this.logger.warn('Provisionamento de voz indisponível: ' + (error?.message || error)));
-  }
   public async resolveInstanceName(instanceName: string): Promise<string> {
     const instance = await (this.prismaRepository.instance as any).findUnique({
       where: { name: instanceName },
@@ -298,7 +286,7 @@ export class TranscriptionService {
       oldestQueuedSeconds: null,
       model: configured?.id || null,
       engine: configured?.engine || null,
-      provider: String(process.env.SPEECH_PROVIDER || 'local'),
+      provider: String(process.env.SPEECH_PROVIDER || 'openai'),
       allowRemoteModels: false,
       modelDownload: await this.modelDownloadStatus(),
     };
@@ -381,7 +369,7 @@ export class TranscriptionService {
     return { ...status, available: status.available && this.isEnabled() };
   }
   public async downloadModel(modelId: string, force = false): Promise<SpeechModelDownloadStatus> {
-    if (!this.isEnabled()) throw new TranscriptionServiceError('A transcrição local está desabilitada.', 409);
+    if (!this.isEnabled()) throw new TranscriptionServiceError('A transcrição cloud está desabilitada.', 409);
     try {
       return await this.modelDownloadService.start(String(modelId || '').trim(), { force });
     } catch (error: any) {
@@ -389,7 +377,7 @@ export class TranscriptionService {
     }
   }
   public async enqueue(input: EnqueueInput) {
-    if (!this.isEnabled()) throw new TranscriptionServiceError('A transcrição local está desabilitada.', 409);
+    if (!this.isEnabled()) throw new TranscriptionServiceError('A transcrição cloud está desabilitada.', 409);
     const messageId = String(input.messageId || '').trim();
     if (!messageId || messageId.length > 128) throw new TranscriptionServiceError('Informe um messageId válido.', 400);
     const media = await (this.prismaRepository.media as any).findUnique({

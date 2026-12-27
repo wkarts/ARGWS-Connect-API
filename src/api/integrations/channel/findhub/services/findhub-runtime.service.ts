@@ -1427,11 +1427,7 @@ export class FindHubStartupService {
 
   public async setTraccar(deviceId: string, config: FindHubTraccarConfig): Promise<any> {
     const device = await this.device(deviceId);
-    const internal =
-      process.env.TRACCAR_ENABLED === 'true' &&
-      process.env.TRACCAR_MODE === 'internal' &&
-      config.url === (process.env.TRACCAR_INTERNAL_RECEIVER_URL || 'http://traccar:5055');
-    traccarDestination(config.url, internal, true);
+    traccarDestination(config.url, false, true);
     return await (this.prisma as any).findHubTraccarBinding.upsert({
       where: { deviceId: device.id },
       update: {
@@ -1809,8 +1805,6 @@ export class FindHubStartupService {
   private async storedTraccar(): Promise<TraccarConnection> {
     const account = await (this.prisma as any).findHubAccount.findUnique({ where: { instanceId: this.instance.id } });
     if (!account?.encryptedTraccar) {
-      if (process.env.TRACCAR_ENABLED === 'true' && process.env.TRACCAR_MODE === 'internal')
-        return { mode: 'internal' };
       if (
         process.env.TRACCAR_ENABLED === 'true' &&
         process.env.TRACCAR_MODE === 'external' &&
@@ -1827,7 +1821,8 @@ export class FindHubStartupService {
       }
       return { mode: 'disabled' };
     }
-    return new FindHubCredentialVault().decrypt<TraccarConnection>(account.encryptedTraccar) || { mode: 'disabled' };
+    const stored = new FindHubCredentialVault().decrypt<TraccarConnection>(account.encryptedTraccar);
+    return stored?.mode === 'internal' ? { mode: 'disabled' } : stored || { mode: 'disabled' };
   }
   public async traccarConfiguration(): Promise<any> {
     const config = await this.storedTraccar();
@@ -1839,7 +1834,7 @@ export class FindHubStartupService {
       timeoutMs: config.timeoutMs || 10000,
       state: this.traccarState,
       available: process.env.TRACCAR_ENABLED === 'true',
-      internalAvailable: process.env.TRACCAR_ENABLED === 'true' && process.env.TRACCAR_MODE === 'internal',
+      internalAvailable: false,
     };
   }
   public async saveTraccarConfiguration(input: TraccarConnection): Promise<any> {

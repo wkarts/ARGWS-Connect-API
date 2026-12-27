@@ -118,7 +118,6 @@ export class WAMonitoringService {
         Chatwoot: true,
         Proxy: true,
         Rabbitmq: true,
-        Nats: true,
         Sqs: true,
         Websocket: true,
         Setting: true,

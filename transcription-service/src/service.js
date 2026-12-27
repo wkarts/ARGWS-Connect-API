@@ -64,9 +64,7 @@ async function main() {
     console.log('Transcrição opcional desabilitada; nenhum consumidor ou modelo foi iniciado.');
     return;
   }
-  if (config.engine !== 'whisper.cpp') {
-    throw new Error('A imagem nativa exige SPEECH_ENGINE=whisper.cpp. O executor anterior foi removido; migre o modelo explicitamente, sem fallback automático.');
-  }
+
   const Service = createServiceClass();
   const service = new Service(config);
   const stop = () => service.stop().then(() => process.exit(0), () => process.exit(1));

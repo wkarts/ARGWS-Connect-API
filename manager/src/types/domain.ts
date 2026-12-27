@@ -332,7 +332,7 @@ export type WhatsAppCall = {
 }
 
 export type IntegrationKey = 'n8n' | 'typebot' | 'dify' | 'flowise' | 'openai' | 'connectAI' | 'connectBot'
-export type InstanceConfigKey = 'settings' | 'proxy' | 'webhook' | 'websocket' | 'rabbitmq' | 'nats' | 'sqs' | 'kafka' | 'pusher' | 'chatwoot'
+export type InstanceConfigKey = 'settings' | 'proxy' | 'webhook' | 'websocket' | 'rabbitmq' | 'sqs' | 'pusher' | 'chatwoot'
 
 export type IntegrationSummary = {
   key: IntegrationKey

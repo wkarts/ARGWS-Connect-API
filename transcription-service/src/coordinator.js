@@ -10,7 +10,6 @@ const { modelIdentity } = require('./provider');
 const { SpeechControlClient } = require('./control-client');
 const { FairScheduler } = require('./fair-scheduler');
 const { acquire } = require('./admission');
-const { verifyModelDirectory } = require('./model-checksum');
 
 const REQUESTED = 'transcription.requested';
 const PROCESSING = 'transcription.processing';
@@ -94,7 +93,6 @@ class SpeechCoordinator {
     this.config = config;
     this.createInferenceClient = dependencies.createInferenceClient || ((value) => new InferenceClient(value));
     this.probeFfmpeg = dependencies.probeFfmpeg || probeFfmpeg;
-    this.verifyModel = dependencies.verifyModel || verifyModelDirectory;
     this.acquireSlot = dependencies.acquireSlot || acquire;
     this.connectBroker = dependencies.connectBroker || ((...args) => amqp.connect(...args));
     this.workerId = String(process.env.HOSTNAME || process.pid).slice(0, 128);
@@ -131,43 +129,14 @@ class SpeechCoordinator {
     if (!this.config.enabled) { console.log('Speech worker desabilitado.'); return; }
     this.client = createClient(this.config.s3);
     await this.probeFfmpeg();
-    while (!this.stopping) {
-      await this.waitForPersistentModel();
-      if (this.stopping) return;
-      try {
-        if (this.config.local.modelPath) await this.verifyModel(this.config.local.modelPath);
-        this.verifiedIdentity = await modelIdentity(this.config);
-        this.modelVerified = true;
-        break;
-      } catch (error) {
-        console.error('Modelo inválido; aguardando uma geração reparada:', error.code || 'MODEL_INVALID');
-        await this.waitForModelRepair();
-      }
-    }
+    this.verifiedIdentity = await modelIdentity(this.config);
+    this.modelVerified = true;
     if (this.stopping) return;
     await this.connect().catch((error) => {
       console.error('Falha ao conectar coordenador de voz:', error.code || error.message);
       void this.connection?.close().catch(() => {});
       this.scheduleReconnect();
     });
-  }
-
-  async waitForPersistentModel() {
-    const modelPath = this.config.local?.modelPath;
-    if (!modelPath) return;
-    const manifest = path.join(path.resolve(modelPath), '.speech-model-checksums.json');
-    let lastNotice = 0;
-    while (!this.stopping && !fs.existsSync(manifest)) {
-      if (Date.now() - lastNotice > 30000) { console.log('Aguardando provisionamento verificado do modelo de voz.'); lastNotice = Date.now(); }
-      await delay(1000);
-    }
-  }
-
-  async waitForModelRepair() {
-    const manifest = path.join(path.resolve(this.config.local?.modelPath || '/models'), '.speech-model-checksums.json');
-    const revision = () => { try { const stat = fs.statSync(manifest); return `${stat.mtimeMs}:${stat.size}`; } catch { return ''; } };
-    const before = revision();
-    while (!this.stopping && revision() === before) await delay(1000);
   }
 
   logMemory(phase, job = null, extra = {}) {
@@ -297,7 +266,7 @@ class SpeechCoordinator {
     } catch (error) {
       if (this.provider === provider) this.provider = null;
       if (['MODEL_MISSING', 'MODEL_CHECKSUM_MISMATCH', 'MODEL_FORMAT_MISMATCH', 'MODEL_MISMATCH'].includes(error.code)) {
-        this.modelVerified = false; this.invalidManifestStamp = this.modelManifestStamp();
+        this.modelVerified = false;
       }
       try { await this.terminateProvider(provider); }
       catch (fatal) { this.provider = provider; throw fatal; }
@@ -440,7 +409,7 @@ class SpeechCoordinator {
     fs.writeFileSync(READY_FILE, JSON.stringify({ version: 2, mode: this.config.mode, coordinator: true }));
     this.scheduleIdleUnload();
     await this.reportHealth();
-    console.log(`Speech coordinator v2 ativo: ${this.modes.join(', ')}; engine=${this.config.engine || 'transformers'}.`);
+    console.log(`Speech coordinator v2 ativo: ${this.modes.join(', ')}; engine=${this.config.provider}.`);
   }
 
   async onConnectionLost(connection) {
@@ -560,18 +529,7 @@ class SpeechCoordinator {
     this.acknowledge(channel, message);
   }
 
-  modelManifestStamp() {
-    try { const stat = fs.statSync(path.join(this.config.local.modelPath, '.speech-model-checksums.json')); return `${stat.mtimeMs}:${stat.size}`; } catch { return ''; }
-  }
-
   async reportHealth() {
-    if (!this.modelVerified && this.config.local?.modelPath && this.modelManifestStamp() !== this.invalidManifestStamp) {
-      if (!this.modelVerification) this.modelVerification = this.verifyModel(this.config.local.modelPath).then(async () => {
-        this.verifiedIdentity = await modelIdentity(this.config);
-        this.modelVerified = true;
-      }).catch(() => { this.invalidManifestStamp = this.modelManifestStamp(); }).finally(() => { this.modelVerification = null; });
-      await this.modelVerification;
-    }
     if (!this.control?.channel && this.control instanceof SpeechControlClient) return;
     const engine = this.provider?.status || {};
     const accepting = !this.stopping && Boolean(this.channel && this.modelVerified &&
@@ -582,7 +540,7 @@ class SpeechCoordinator {
       state: this.fatalError ? 'degraded' : this.stopping ? 'stopping' : !this.residentLease
         ? this.consumerTags.length ? this.activeTask ? 'waiting_capacity' : 'idle' : 'standby' : engine.state || 'idle',
       lastSuccessfulInferenceAt: this.provider?.lastSuccessfulInferenceAt || this.lastSuccessfulInferenceAt,
-      engine: this.config.engine || 'transformers', effectiveModel: engine.effectiveModel || this.config.local?.model,
+      engine: this.config.provider, effectiveModel: engine.effectiveModel || this.config.local?.model,
       modelRevision: engine.modelRevision || this.verifiedIdentity?.modelRevision || null,
     };
     return this.control.request('health', {}, { health });

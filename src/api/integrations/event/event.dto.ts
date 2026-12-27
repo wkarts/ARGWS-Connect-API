@@ -8,6 +8,7 @@ export type AdditionalWebhookTarget = {
   headers?: Record<string, string>;
   byEvents?: boolean;
   events?: string[];
+  phoneNumbers?: string[];
 };
 
 export class EventDto {
@@ -18,6 +19,7 @@ export class EventDto {
     headers?: JsonValue;
     byEvents?: boolean;
     base64?: boolean;
+    phoneNumbers?: string[];
     additionalTargets?: AdditionalWebhookTarget[];
   };
 
@@ -36,11 +38,6 @@ export class EventDto {
     events?: string[];
   };
 
-  nats?: {
-    enabled?: boolean;
-    events?: string[];
-  };
-
   pusher?: {
     enabled?: boolean;
     appId?: string;
@@ -48,11 +45,6 @@ export class EventDto {
     secret?: string;
     cluster?: string;
     useTLS?: boolean;
-    events?: string[];
-  };
-
-  kafka?: {
-    enabled?: boolean;
     events?: string[];
   };
 }
@@ -66,6 +58,7 @@ export function EventInstanceMixin<TBase extends Constructor>(Base: TBase) {
       url?: string;
       byEvents?: boolean;
       base64?: boolean;
+      phoneNumbers?: string[];
       additionalTargets?: AdditionalWebhookTarget[];
     };
 
@@ -84,11 +77,6 @@ export function EventInstanceMixin<TBase extends Constructor>(Base: TBase) {
       events?: string[];
     };
 
-    nats?: {
-      enabled?: boolean;
-      events?: string[];
-    };
-
     pusher?: {
       enabled?: boolean;
       appId?: string;
@@ -96,11 +84,6 @@ export function EventInstanceMixin<TBase extends Constructor>(Base: TBase) {
       secret?: string;
       cluster?: string;
       useTLS?: boolean;
-      events?: string[];
-    };
-
-    kafka?: {
-      enabled?: boolean;
       events?: string[];
     };
   };

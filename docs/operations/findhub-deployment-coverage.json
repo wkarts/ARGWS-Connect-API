@@ -67,7 +67,6 @@
     "docker-compose.yaml"
   ],
   "resourceOnlyComposeFiles": [
-    "Docker/kafka/docker-compose.yaml",
     "Docker/minio/docker-compose.yaml",
     "Docker/mysql/docker-compose.yaml",
     "Docker/postgres/docker-compose.yaml",

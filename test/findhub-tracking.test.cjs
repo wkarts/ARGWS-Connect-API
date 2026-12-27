@@ -15,7 +15,7 @@ test('a recent position does not invent an online state',()=>{assert.equal(polic
 test('missing, old, malformed and future coordinates handled truthfully',()=>{assert.equal(policy.locationAvailability(null,300),'no_location');assert.equal(policy.locationAvailability({...position,timestamp:new Date(now-600000).toISOString()},300,null,now),'stale');for(const v of [{latitude:91},{longitude:181},{timestamp:'bad'},{timestamp:new Date(now+600001).toISOString()}])assert.equal(policy.validPosition({...position,...v},now),false)});
 test('position identity stable and source-aware',()=>{assert.equal(policy.positionFingerprint(position),policy.positionFingerprint({...position}));assert.notEqual(policy.positionFingerprint(position),policy.positionFingerprint({...position,longitude:-40}))});
 function clientHarness(handler) {
- const calls=[];const sockets=[];const env={TRACCAR_ENABLED:'true',TRACCAR_MODE:'internal',TRACCAR_ADMIN_EMAIL:'admin@example.invalid',TRACCAR_ADMIN_PASSWORD:'test-only-secret',TRACCAR_ALLOWED_ORIGINS:'https://external.example.invalid,https://receiver.example.invalid'};
+ const calls=[];const sockets=[];const env={TRACCAR_ENABLED:'true',TRACCAR_MODE:'external',TRACCAR_URL:'https://external.example.invalid',TRACCAR_RECEIVER_URL:'https://receiver.example.invalid',TRACCAR_TOKEN:'test-only-secret',TRACCAR_ALLOWED_ORIGINS:'https://external.example.invalid,https://receiver.example.invalid'};
  class Socket extends EventEmitter{constructor(url,options){super();this.url=url;this.options=options;sockets.push(this)}close(){this.emit('close')}terminate(){this.emit('close')}}
  const exports=load(dir+'traccar-client.ts',{'ws':Socket},{process:{env},fetch:async(url,options)=>{calls.push({url,options});return handler(url,options)}});
  return {...exports,calls,sockets,env};
@@ -23,16 +23,17 @@ function clientHarness(handler) {
 const json=(data,headers={})=>new Response(JSON.stringify(data),{status:200,headers:{'content-type':'application/json',...headers}});
 test('disabled Traccar does not require URL, credentials or network',()=>{const h=clientHarness(()=>{throw Error('unexpected network')});h.env.TRACCAR_ENABLED='false';new h.TraccarClient({mode:'disabled'});assert.equal(h.calls.length,0);assert.throws(()=>new h.TraccarClient({mode:'internal'}))});
 test('destinations reject unknown origins, redirect payloads and URL credentials',()=>{const h=clientHarness();for(const url of ['http://169.254.169.254','https://evil.invalid','https://user:pass@external.example.invalid','https://external.example.invalid/path','https://external.example.invalid/?token=x'])assert.throws(()=>h.traccarDestination(url));assert.equal(h.traccarDestination('https://external.example.invalid').origin,'https://external.example.invalid')});
-test('internal URL is automatic and secrets are only sent on backend session request',async()=>{const h=clientHarness(()=>json({id:1},{'set-cookie':'JSESSIONID=test-cookie; Path=/; HttpOnly'}));const client=new h.TraccarClient({mode:'internal'});await client.session();assert.equal(h.calls[0].url,'http://traccar:8082/api/session');assert.equal(h.calls[0].options.redirect,'error');assert.equal(new URLSearchParams(h.calls[0].options.body).get('password'),'test-only-secret');client.close()});
+test('internal mode rejected with no network; authorized external token uses backend session',async()=>{const h=clientHarness(()=>json({id:1},{'set-cookie':'JSESSIONID=test-cookie; Path=/; HttpOnly'}));assert.throws(()=>new h.TraccarClient({mode:'internal'}),/descontinuado/);assert.equal(h.calls.length,0);const client=new h.TraccarClient({mode:'external'});await client.session();assert.equal(h.calls[0].url,'https://external.example.invalid/api/session?token=test-only-secret');assert.equal(h.calls[0].options.redirect,'error');client.close()});
 test('external token becomes official session, not socket URL',async()=>{const h=clientHarness(()=>json({id:1},{'set-cookie':'JSESSIONID=private; HttpOnly'}));const client=new h.TraccarClient({mode:'external',url:'https://external.example.invalid',receiverUrl:'https://receiver.example.invalid',token:'private-token'});client.start(async()=>{},()=>{});await new Promise(r=>setTimeout(r,5));assert.equal(h.sockets.length,1);assert.equal(String(h.sockets[0].url),'wss://external.example.invalid/api/socket');assert.equal(h.sockets[0].options.headers.Cookie,'JSESSIONID=private');assert.equal(String(h.sockets[0].url).includes('private-token'),false);client.close()});
-// Provisioning must establish the Traccar session before catalog access.\ntest('provisioning opens a session before the catalog and remains stable per account/device',async()=>{let expected;const h=clientHarness((url,options)=>{if(url.endsWith('/api/session'))return json({id:1},{'set-cookie':'JSESSIONID=provision-session; HttpOnly'});return options.method==='POST'?json({id:8,...JSON.parse(options.body)}):json([])});const client=new h.TraccarClient({mode:'internal'});expected=h.traccarUniqueId('a','one');const d=await client.provision('a','one','Phone');assert.equal(d.uniqueId,expected);assert.equal(h.calls[0].url,'http://traccar:8082/api/session');assert.equal(h.calls[0].options.method,'POST');assert.match(h.calls[1].url,/\/api\/devices\?uniqueId=/);assert.equal(JSON.parse(h.calls[2].options.body).attributes.connectInstanceId,'a');assert.notEqual(expected,h.traccarUniqueId('b','one'));client.close();const bad=clientHarness((url)=>url.endsWith('/api/session')?json({id:1},{'set-cookie':'JSESSIONID=bad-session; HttpOnly'}):json([{id:1,uniqueId:expected,attributes:{connectInstanceId:'other'}}]));await assert.rejects(new bad.TraccarClient({mode:'internal'}).provision('a','one','Phone'),/não pertence/)});
+// Provisioning must establish the Traccar session before catalog access.
+test('provisioning opens a session before the catalog and remains stable per account/device',async()=>{let expected;const h=clientHarness((url,options)=>{if(url.includes('/api/session?token='))return json({id:1},{'set-cookie':'JSESSIONID=provision-session; HttpOnly'});return options.method==='POST'?json({id:8,...JSON.parse(options.body)}):json([])});const client=new h.TraccarClient({mode:'external'});expected=h.traccarUniqueId('a','one');const d=await client.provision('a','one','Phone');assert.equal(d.uniqueId,expected);assert.equal(h.calls[0].url,'https://external.example.invalid/api/session?token=test-only-secret');assert.equal(h.calls[0].options.method,'GET');assert.match(h.calls[1].url,/\/api\/devices\?uniqueId=/);assert.equal(JSON.parse(h.calls[2].options.body).attributes.connectInstanceId,'a');assert.notEqual(expected,h.traccarUniqueId('b','one'));client.close();const bad=clientHarness((url)=>url.includes('/api/session?token=')?json({id:1},{'set-cookie':'JSESSIONID=bad-session; HttpOnly'}):json([{id:1,uniqueId:expected,attributes:{connectInstanceId:'other'}}]));await assert.rejects(new bad.TraccarClient({mode:'external'}).provision('a','one','Phone'),/não pertence/)});
 test('provisioning preserves safe upstream error details when creation and reconciliation fail',async()=>{
  const h=clientHarness((url,options)=>{
-  if(url.endsWith('/api/session'))return json({id:1},{'set-cookie':'JSESSIONID=provision-session; HttpOnly'});
+  if(url.includes('/api/session?token='))return json({id:1},{'set-cookie':'JSESSIONID=provision-session; HttpOnly'});
   if(options.method==='POST')return new Response(JSON.stringify({message:'duplicate key for uniqueId'}),{status:500,headers:{'content-type':'application/json'}});
   return json([]);
  });
- const client=new h.TraccarClient({mode:'internal'});
+ const client=new h.TraccarClient({mode:'external'});
  await assert.rejects(
   client.provision('a','one','Phone'),
   /POST \/api\/devices \(HTTP 500\): duplicate key for uniqueId\./,
@@ -41,12 +42,12 @@ test('provisioning preserves safe upstream error details when creation and recon
 });
 test('provisioning redacts sensitive fields from upstream Traccar errors',async()=>{
  const h=clientHarness((url,options)=>{
-  if(url.endsWith('/api/session'))return json({id:1},{'set-cookie':'JSESSIONID=provision-session; HttpOnly'});
+  if(url.includes('/api/session?token='))return json({id:1},{'set-cookie':'JSESSIONID=provision-session; HttpOnly'});
   if(options.method==='POST')
    return new Response(JSON.stringify({message:'password=test-only-secret token=private-token'}),{status:500});
   return json([]);
  });
- const client=new h.TraccarClient({mode:'internal'});
+ const client=new h.TraccarClient({mode:'external'});
  await assert.rejects(client.provision('a','one','Phone'),error=>{
   assert.match(error.message,/HTTP 500/);
   assert.doesNotMatch(error.message,/test-only-secret|private-token|password|token/i);
@@ -54,7 +55,7 @@ test('provisioning redacts sensitive fields from upstream Traccar errors',async(
  });
  client.close();
 });
-test('positions use OsmAnd seconds, not nonexistent REST POST positions',async()=>{const h=clientHarness(()=>new Response(null,{status:200}));await new h.TraccarClient({mode:'internal'}).send('stable-id',position);assert.equal(h.calls[0].url,'http://traccar:5055');const f=new URLSearchParams(h.calls[0].options.body);assert.equal(f.get('timestamp'),String(Date.parse(position.timestamp)/1000));assert.equal(f.get('lat'),'-12');assert.equal(h.calls[0].options.redirect,'error')});
+test('positions use OsmAnd seconds, not nonexistent REST POST positions',async()=>{const h=clientHarness(()=>new Response(null,{status:200}));await new h.TraccarClient({mode:'external'}).send('stable-id',position);assert.equal(h.calls[0].url,'https://receiver.example.invalid');const f=new URLSearchParams(h.calls[0].options.body);assert.equal(f.get('timestamp'),String(Date.parse(position.timestamp)/1000));assert.equal(f.get('lat'),'-12');assert.equal(h.calls[0].options.redirect,'error')});
 function response(){const res=new EventEmitter();Object.assign(res,{headersSent:false,writableEnded:false,destroyed:false,writableLength:0,frames:[],status(){return this},set(h){this.headers=h;return this},flushHeaders(){this.headersSent=true},write(x){this.frames.push(x);return true},end(){this.writableEnded=true;this.emit('close')}});return res}
 const {findHubStream}=load(dir+'findhub-stream.ts');
 test('SSE snapshot and instance events; GET body completion does not close stream',async()=>{const res=response();let listener,stopped=0;await findHubStream({params:{instanceName:'account'},destroyed:true,aborted:false},res,{subscribe(name,fn){assert.equal(name,'account');listener=fn;return()=>stopped++},async snapshot(name){return {instanceId:'account'}}});assert.equal(res.headers['X-Accel-Buffering'],'no');assert.equal(res.writableEnded,false);listener({event:'location',instanceId:'account'});assert.equal(res.frames.length,2);res.emit('close');assert.equal(stopped,1);listener({event:'ignored'});assert.equal(res.frames.length,2)});
