@@ -186,7 +186,6 @@ services:
     pids_limit: 128
     tmpfs:
     - /tmp:size=${SPEECH_SERVICE_TMPFS_SIZE:-128m},mode=1777,noexec,nosuid,nodev
-    volumes:
     networks:
     - argws-connect-develop-net
     healthcheck:

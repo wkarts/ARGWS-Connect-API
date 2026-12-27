@@ -57,6 +57,7 @@ function native(post, storedConfig, prisma = {}, monitor = {}) {
       cacheConfig() {}
     } },
     axios: { default: { create: ({ baseURL }) => ({ post: (_path, body) => post(baseURL, body) }) } },
+    './webhook-phone-filter': load('src/api/integrations/event/webhook/webhook-phone-filter.ts'),
     jsonwebtoken: {},
   });
   return { ...capture, controller: new WebhookController(prisma, monitor) };
@@ -133,9 +134,9 @@ test('webhook fanout preserves event routes and delivers to a secondary URL when
 });
 
 test('legacy webhook updates preserve additional destinations and refresh media configuration immediately', async () => {
-  const persisted = [{ enabled: true, url: 'https://backup.example/hook' }];
+  const persisted = [{ enabled: true, url: 'https://backup.example/hook', phoneNumbers: ['5511999999999'] }];
   let operation;
-  const prisma = { webhook: { upsert: async input => {
+  const prisma = { webhook: { findUnique: async () => ({ additionalTargets: persisted }), upsert: async input => {
     operation = input;
     return { ...input.update, additionalTargets: persisted, webhookBase64: true };
   } } };
@@ -146,6 +147,8 @@ test('legacy webhook updates preserve additional destinations and refresh media 
   assert.equal(Object.hasOwn(operation.update, 'additionalTargets'), false);
   assert.equal(active.localWebhook.enabled, true);
   assert.equal(active.localWebhook.webhookBase64, true);
+  await controller.set('test', { webhook: { enabled: false, url: '', additionalTargets: [{ enabled: true, url: persisted[0].url }] } });
+  assert.deepEqual(operation.update.additionalTargets[0].phoneNumbers, persisted[0].phoneNumbers);
   await controller.set('test', { webhook: { enabled: false, url: '', additionalTargets: [] } });
   assert.deepEqual(operation.update.additionalTargets, []);
 });

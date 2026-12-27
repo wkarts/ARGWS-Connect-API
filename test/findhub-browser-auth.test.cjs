@@ -371,8 +371,8 @@ for(const provider of ['WHATSAPP-BAILEYS','WHATSAPP-ZAPO','WHATSAPP-BUSINESS'])t
 });
 test('Find Hub endpoints and transports allowed; direct WhatsApp/bot APIs refused',async()=>{
  const {findHubChannelBoundary}=load('src/api/integrations/channel/findhub/findhub-boundary.guard.ts',{'@api/server.module':{waMonitor:{waInstances:{unit:{integration:'GOOGLE-FIND-HUB'}}}},'@exceptions':{BadRequestException:Error}});
- for(const prefix of ['findhub','webhook','websocket','rabbitmq','nats','sqs','kafka','pusher','instance']) {let next=0;await findHubChannelBoundary({params:{instanceName:'unit'},originalUrl:`/${prefix}/find/unit`},null,()=>next++);assert.equal(next,1);}
- for(const prefix of ['settings','proxy','chatwoot','openai','typebot','message','chat','business','group','call','localTemplate']) await assert.rejects(findHubChannelBoundary({params:{instanceName:'unit'},originalUrl:`/${prefix}/find/unit`},null,()=>{}),/não pertence/);
+ for(const prefix of ['findhub','webhook','websocket','rabbitmq','sqs','pusher','instance']) {let next=0;await findHubChannelBoundary({params:{instanceName:'unit'},originalUrl:`/${prefix}/find/unit`},null,()=>next++);assert.equal(next,1);}
+ for(const prefix of ['settings','proxy','chatwoot','openai','typebot','message','chat','business','group','call','localTemplate','nats','kafka']) await assert.rejects(findHubChannelBoundary({params:{instanceName:'unit'},originalUrl:`/${prefix}/find/unit`},null,()=>{}),/não pertence/);
 });
 test('MCS handles fragmented initial frames and rejects oversized frames',()=>{
  const {FindHubFcmClient}=load('src/api/integrations/channel/findhub/protocol/fcm.client.ts');

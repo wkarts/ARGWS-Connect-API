@@ -53,6 +53,8 @@ const poolLabel = computed(() => speechPoolLabel(workerHealth.value))
 const acceptingJobs = computed(() => workerHealth.value?.enabled !== false && workerHealth.value?.acceptingJobs !== false)
 
 const selected = computed(() => jobs.value.find((job) => job.id === selectedId.value) || jobs.value[0] || null)
+const workerProviderLabel = computed(() => workerHealth.value?.engine || 'Provedor')
+const jobProviderLabel = computed(() => selected.value?.engine || selected.value?.provider || '—')
 const active = computed(() => jobs.value.filter((job) => ['queued', 'processing'].includes(job.status)).length)
 const selectedSize = computed(() => selectedFile.value
   ? `${formatSize(selectedFile.value.size)} · pronto para enviar`
@@ -430,7 +432,7 @@ onBeforeUnmount(() => {
       <p v-if="workerHealth" class="pool-metrics">{{ workerHealth.queuedJobs || 0 }} na fila<span v-if="workerHealth.pendingLimit"> de {{ workerHealth.pendingLimit }} vagas</span> · {{ workerHealth.processingJobs || 0 }} em processamento<span v-if="workerHealth.oldestQueuedSeconds"> · espera mais antiga {{ clock(workerHealth.oldestQueuedSeconds) }}</span><span v-if="workerHealth.instancePendingLimit"> · até {{ workerHealth.instancePendingLimit }} pendentes por instância</span><br /><span v-if="workerHealth.lastSuccessfulInferenceAt">Último reconhecimento concluído: {{ stamp(workerHealth.lastSuccessfulInferenceAt) }}</span><span v-else>Esta execução do serviço ainda não informou um reconhecimento concluído.</span></p>
 
       <section v-if="workerHealth?.enabled" class="model-card" aria-live="polite">
-        <div><strong>Transcrição em nuvem · {{ workerHealth.engine || 'Provedor' }}</strong>
+        <div><strong>Transcrição em nuvem · {{ workerProviderLabel }}</strong>
           <p>Modelo: {{ workerHealth.model || 'configurado na instalação' }}. O áudio é processado pelo provedor configurado; nenhum modelo é baixado neste servidor.</p>
         </div>
       </section>
@@ -477,7 +479,7 @@ onBeforeUnmount(() => {
         <div v-else-if="selected.status === 'completed'" class="result-body"><p>{{ selected.text || 'Sem texto reconhecido.' }}</p><footer><span>Idioma: {{ selected.detectedLanguage || selected.language || 'detectado automaticamente' }}</span><span>Duração: {{ duration(selected.durationMs) }}</span><span>Concluída: {{ stamp(selected.completedAt) }}</span><span v-if="selected.workerId">Worker: {{ selected.workerId }}</span><span>Tentativa: {{ selected.attempts || 1 }}</span></footer></div>
         <div v-else class="result-error"><AppIcon name="warning" :size="19" /><div><strong>{{ statusLabel(selected.status) }}</strong><p>Este trabalho foi interrompido.</p></div></div>
         <p v-if="selected.status === 'processing' && selected.text" class="partial-result"><strong>Texto parcial</strong><br />{{ selected.text }}</p>
-        <p class="execution-model">Motor: {{ selected.engine || selected.provider }} · modelo efetivo: {{ selected.effectiveModel || selected.model }}<span v-if="selected.requestedModel && selected.requestedModel !== (selected.effectiveModel || selected.model)"> · solicitado: {{ selected.requestedModel }}</span><span v-if="selected.modelRevision"> · revisão: {{ selected.modelRevision }}</span></p>
+        <p class="execution-model">Motor: {{ jobProviderLabel }} · modelo efetivo: {{ selected.effectiveModel || selected.model }}<span v-if="selected.requestedModel && selected.requestedModel !== (selected.effectiveModel || selected.model)"> · solicitado: {{ selected.requestedModel }}</span><span v-if="selected.modelRevision"> · revisão: {{ selected.modelRevision }}</span></p>
       </PanelCard>
     </div>
   </AppShell>

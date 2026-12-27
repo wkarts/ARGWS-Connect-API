@@ -101,7 +101,7 @@ const navigation = computed(() => [
   { key:'mapa', label:'Mapa em tempo real', icon:'location', description:'Posições recebidas e acompanhamento da movimentação.' },
   { key:'configuracao', label:'Rastreamento', icon:'settings', description:'Intervalo, timeout, histórico e retenção.' },
   { key:'historico', label:'Histórico', icon:'list', description:'Consultar as posições armazenadas por período.' },
-  ...(featureEnabled('traccar', false) ? [{ key:'integracoes', label:'Traccar', icon:'workflow', description:'Conexão com o serviço interno ou externo.' }] : []),
+  ...(featureEnabled('traccar', false) ? [{ key:'integracoes', label:'Traccar', icon:'workflow', description:'Conexão com o serviço externo.' }] : []),
   ...(protocolInventory.value ? [{ key:'protocol-lab', label:'Protocol Lab', icon:'workflow', description:'Capturas, requests, schemas e pacotes forenses do Find Hub.' }] : []),
   ...eventTransports.filter(transport => !['pusher','sqs'].includes(transport) || featureEnabled(transport, false)).map(transport => ({ key:'eventos', transport, label:({webhook:'Webhooks',websocket:'WebSocket',rabbitmq:'RabbitMQ',sqs:'SQS',pusher:'Pusher'})[transport], icon:'workflow', description:'Entrega de eventos de localização.' })),
 ])
