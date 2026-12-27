@@ -135,9 +135,10 @@ function harness(options = {}) {
       async findMany(args) { calls.push(['devices.findMany', plain(args)]); return []; },
     },
   };
+  // Legacy Nats rows remain in Prisma until instance deletion; no NATS transport is initialized.
   for (const name of [
     'session', 'chat', 'contact', 'messageUpdate', 'message', 'webhook', 'chatwoot',
-    'proxy', 'rabbitmq', 'sqs', 'integrationSession', 'typebot', 'websocket', 'setting', 'label',
+    'proxy', 'rabbitmq', 'nats', 'sqs', 'integrationSession', 'typebot', 'websocket', 'setting', 'label',
   ]) {
     prisma[name] = { async deleteMany(args) { calls.push([`${name}.deleteMany`, plain(args)]); return { count: 0 }; } };
   }
