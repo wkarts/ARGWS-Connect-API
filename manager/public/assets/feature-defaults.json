@@ -86,13 +86,5 @@
   "sqs": [
     "SQS_ENABLED",
     false
-  ],
-  "nats": [
-    "NATS_ENABLED",
-    false
-  ],
-  "kafka": [
-    "KAFKA_ENABLED",
-    false
   ]
 }

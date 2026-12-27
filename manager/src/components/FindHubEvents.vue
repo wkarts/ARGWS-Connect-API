@@ -5,7 +5,7 @@ import { connect } from '@/services/connect'
 import { friendlyError } from '@/services/errors'
 import type { InstanceConfigKey } from '@/types/domain'
 const props = defineProps<{ instanceId: string; transport?: InstanceConfigKey; headerActions?: boolean }>()
-const transports = [{ key: 'webhook', label: 'Webhook' }, { key: 'websocket', label: 'WebSocket' }, { key: 'rabbitmq', label: 'RabbitMQ' }, { key: 'nats', label: 'NATS' }, { key: 'sqs', label: 'SQS' }, { key: 'kafka', label: 'Kafka' }, { key: 'pusher', label: 'Pusher' }] as const
+const transports = [{ key: 'webhook', label: 'Webhook' }, { key: 'websocket', label: 'WebSocket' }, { key: 'rabbitmq', label: 'RabbitMQ' }, { key: 'sqs', label: 'SQS' }, { key: 'pusher', label: 'Pusher' }] as const
 const events = [
   ['FINDHUB_DEVICES_UPDATED','Catálogo de dispositivos atualizado'], ['FINDHUB_LOCATION_UPDATED','Localização recebida'],
   ['FINDHUB_TRACKING_UPDATE','Rastreamento alterado'], ['FINDHUB_ERROR','Falha do canal'], ['CONNECTION_UPDATE','Conexão alterada'],

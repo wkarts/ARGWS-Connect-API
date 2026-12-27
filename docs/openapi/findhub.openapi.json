@@ -2563,9 +2563,9 @@
         "tags": [
           "Google Find Hub"
         ],
-        "summary": "Configurar Traccar interno ou externo",
+        "summary": "Configurar Traccar externo",
         "operationId": "put_findhub_traccar_configuration_instancename",
-        "description": "No modo interno a API resolve URL e credenciais da instalação. Externo exige origens HTTPS previamente autorizadas pelo administrador e token protegido. Valida sessão oficial antes de salvar; alteração de destino invalida somente vínculos locais de forma transacional, preservando dispositivos e históricos remotos. Desabilitar não afeta o canal Google.",
+        "description": "O servidor externo exige origens HTTPS previamente autorizadas pelo administrador e token protegido. Valida sessão oficial antes de salvar; alteração de destino invalida somente vínculos locais de forma transacional, preservando dispositivos e históricos remotos. Desabilitar não afeta o canal Google.",
         "parameters": [
           {
             "name": "instanceName",
@@ -2585,7 +2585,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Configurar Traccar interno ou externo",
+            "description": "Configurar Traccar externo",
             "content": {
               "application/json": {
                 "schema": {
@@ -2623,7 +2623,10 @@
                 "$ref": "#/components/schemas/FindHubTraccarConnectionRequest"
               },
               "example": {
-                "mode": "internal",
+                "mode": "external",
+                "url": "https://traccar.example.invalid",
+                "receiverUrl": "https://receiver.example.invalid",
+                "token": "<token>",
                 "timeoutMs": 10000
               }
             }
@@ -3148,6 +3151,14 @@
               "type": "string"
             },
             "description": "Lista vazia significa todos os eventos."
+          },
+          "phoneNumbers": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            },
+            "description": "Telefones internacionais por destino. Vazio mantém comportamento legado."
           }
         }
       },
@@ -3190,6 +3201,14 @@
                   "type": "string"
                 }
               },
+              "phoneNumbers": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string"
+                },
+                "description": "Telefones internacionais por destino. Vazio mantém comportamento legado."
+              },
               "additionalTargets": {
                 "type": "array",
                 "maxItems": 10,
@@ -3225,6 +3244,14 @@
             "items": {
               "type": "string"
             }
+          },
+          "phoneNumbers": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            },
+            "description": "Telefones internacionais por destino. Vazio mantém comportamento legado."
           },
           "additionalTargets": {
             "type": "array",
@@ -5251,7 +5278,6 @@
             "type": "string",
             "enum": [
               "disabled",
-              "internal",
               "external"
             ]
           },
@@ -5283,7 +5309,6 @@
             "type": "string",
             "enum": [
               "disabled",
-              "internal",
               "external"
             ]
           },
@@ -6613,7 +6638,7 @@
           },
           "provider": {
             "type": "string",
-            "example": "local"
+            "example": "openai"
           },
           "model": {
             "type": "string"
@@ -6636,8 +6661,8 @@
               "null"
             ],
             "enum": [
-              "transformers",
-              "whisper.cpp",
+              "openai",
+              "google",
               null
             ]
           },

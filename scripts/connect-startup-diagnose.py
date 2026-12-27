@@ -21,7 +21,7 @@ LABELS = (PROJECT_LABEL, SERVICE_LABEL, 'com.docker.compose.oneoff',
           'org.opencontainers.image.revision')
 BOOLEAN_ENV = {
     'SPEECH_ENABLED', 'TRANSCRIPTION_ENABLED', 'DICTATION_ENABLED', 'SPEECH_SYNC_MODEL_CACHE',
-    'MANAGER_FEATURE_TRANSCRIPTION', 'RABBITMQ_ENABLED', 'NATS_ENABLED', 'KAFKA_ENABLED',
+    'MANAGER_FEATURE_TRANSCRIPTION', 'RABBITMQ_ENABLED',
     'TRACCAR_ENABLED', 'OPERATIONS_ENABLED', 'MYSQL_SERVICE_ENABLED', 'RABBITMQ_USE_LONGNAME',
 }
 VALUE_ENV = {
@@ -471,7 +471,6 @@ def findings(report):
             result.append({'kind': 'limitation', 'message': 'Revisão OCI ausente em API/worker: uma tag igual não comprova que as imagens foram construídas do mesmo commit.'})
         elif revisions['api'] != revisions['speech']:
             result.append({'kind': 'indication', 'message': 'Revisões OCI de API e worker diferem. Conferir compatibilidade de protocolo e publicação antes de atualizar.'})
-    result.append({'kind': 'limitation', 'message': 'Máximos anunciados por NATS/JetStream são limites configurados; não equivalem ao consumo real. Use as amostras de docker stats/host.'})
     result.append({'kind': 'limitation', 'message': 'As amostras são pontuais. A causa efetiva do travamento da VPS e a recuperação do RabbitMQ dependem da correlação dos estados, recursos e logs; pausar speech não garante que RabbitMQ inicialize.'})
     if report['connection_scope'] != 'local_unix_socket':
         result.append({'kind': 'limitation', 'message': 'Daemon remoto ou desconhecido: métricas /proc são da máquina que executou o script; Mnesia local não foi acessado.'})

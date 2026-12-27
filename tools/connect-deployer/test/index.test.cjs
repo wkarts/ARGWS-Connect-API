@@ -8,38 +8,25 @@ const test = require('node:test');
 const tool = path.resolve(__dirname, '..', 'index.cjs');
 const { build, parseEnv, parseModules, hasComposeEnvFile, hasComposeServices, validate } = require(tool);
 
-test('seleciona modulos sem ativar extended acidentalmente', () => {
-  const result = build({
-    flavor: 'develop',
-    modules: 'operations,traccar',
-    sets: [],
-  });
-  const env = parseEnv(result.env);
-  assert.equal(env.get('COMPOSE_PROFILES'), 'operations,traccar');
-  assert.equal(env.has('SPEECH_ENABLED'), false);
-  assert.equal(env.has('MANAGER_FEATURE_TRANSCRIPTION'), false);
-  assert.equal(env.get('TRACCAR_ENABLED'), 'true');
-  assert.equal(env.get('TRACCAR_MODE'), 'internal');
-  assert.equal(env.get('TRACCAR_TOKEN'), '');
-  assert.notEqual(env.get('TRACCAR_ADMIN_PASSWORD'), '');
-  assert.notEqual(env.get('TRACCAR_DATABASE_PASSWORD'), '');
-  assert.notEqual(env.get('AUTHENTICATION_API_KEY'), '');
+test('seleciona operações sem instâncias internas e sem fala automática', () => {
+  const result=build({flavor:'develop',modules:'operations',sets:[]}),env=parseEnv(result.env);
+  assert.equal(env.get('COMPOSE_PROFILES'),'operations');
+  assert.equal(env.has('SPEECH_ENABLED'),false);
+  assert.equal(env.get('TRACCAR_MODE'),'disabled');
+  assert.equal(env.has('TRACCAR_ADMIN_PASSWORD'),false);
+  assert.equal(env.has('TRACCAR_DATABASE_PASSWORD'),false);
+  assert.ok(env.get('AUTHENTICATION_API_KEY'));
 });
 
-test('Traccar and speech start by default in fresh production; can be disabled', () => {
-  const standard = parseEnv(build({ flavor: 'production', sets: [] }).env);
-  assert.equal(standard.get('COMPOSE_PROFILES'), 'operations,traccar,transcription');
-  assert.equal(standard.get('SPEECH_ENABLED'), 'true');
-  assert.equal(standard.get('TRANSCRIPTION_ENABLED'), 'true');
-  assert.equal(standard.get('DICTATION_ENABLED'), 'true');
-  assert.equal(standard.has('SPEECH_WORKER_MODE'), false);
-  assert.equal(standard.has('SPEECH_TRANSCRIPTION_REPLICAS'), false);
-  const selected = parseEnv(build({ flavor: 'canonical', modules: 'transcription', sets: [] }).env);
-  assert.equal(selected.get('COMPOSE_PROFILES'), 'transcription');
-  assert.equal(selected.get('SPEECH_ENABLED'), 'true');
-  assert.equal(selected.get('TRANSCRIPTION_ENABLED'), 'true');
-  assert.equal(selected.get('DICTATION_ENABLED'), 'true');
-  assert.equal(selected.get('TRANSCRIPTION_SERVICE_IMAGE'), 'ghcr.io/wkarts/connect-transcription-service:latest');
+test('speech is explicit opt-in; default fresh production is lean', () => {
+  const standard=parseEnv(build({flavor:'production',sets:[]}).env);
+  assert.equal(standard.get('COMPOSE_PROFILES'),'operations');
+  assert.notEqual(standard.get('SPEECH_ENABLED'),'true');
+  const selected=parseEnv(build({flavor:'canonical',modules:'transcription',sets:['SPEECH_PROVIDER=openai','SPEECH_OPENAI_API_KEY=fixture-only']}).env);
+  assert.equal(selected.get('COMPOSE_PROFILES'),'transcription');
+  assert.equal(selected.get('SPEECH_ENABLED'),'true');
+  assert.equal(selected.get('DICTATION_ENABLED'),'true');
+  assert.equal(selected.get('SPEECH_PROVIDER'),'openai');
 });
 
 test('all flavors share one pool and respect an explicit dictation preference', () => {
@@ -82,15 +69,14 @@ test('legacy speech flags are retained only when the operator explicitly sets th
   assert.equal(clean.has('SPEECH_TRANSCRIPTION_REPLICAS'), false);
 });
 
-test('extended seleciona NATS e Kafka', () => {
-  assert.deepEqual(parseModules('extended'), ['nats', 'kafka', 'extended']);
-  const result = build({ flavor: 'production', modules: 'extended', sets: [] });
-  assert.equal(parseEnv(result.env).get('COMPOSE_PROFILES'), 'nats,kafka,extended');
+test('retired infrastructure profiles are rejected explicitly',()=>{
+ for(const name of ['extended','nats','kafka','zookeeper','traccar'])assert.throws(()=>parseModules(name),/desconhecido/);
+ assert.deepEqual(parseModules('operations,mysql'),['operations','mysql']);
 });
 
 test('new deployments use only Compose and .env without a Docker controller', () => {
   const result = build({ flavor:'develop', sets:[] });
-  assert.equal(parseEnv(result.env).get('COMPOSE_PROFILES'),'operations,traccar,transcription');
+  assert.equal(parseEnv(result.env).get('COMPOSE_PROFILES'),'operations');
   assert.doesNotMatch(result.compose,/service-control|docker\.sock|systemctl|SERVICE_CONTROL_/);
 });
 
@@ -102,11 +88,11 @@ test('new Deployer packages omit disabled transport flags without removing enabl
     assert.equal(env.has(key), false, key);
   }
   assert.equal(env.get('DATABASE_PROVIDER'), 'postgresql');
-  assert.equal(env.get('TRACCAR_ENABLED'), 'true');
-  assert.equal(env.get('SPEECH_ENABLED'), 'true');
-  assert.equal(env.get('TRACCAR_DATABASE_MODE'), 'shared');
-  assert.ok(env.get('TRACCAR_ADMIN_PASSWORD').length >= 32);
-  assert.ok(env.get('TRACCAR_DATABASE_PASSWORD').length >= 32);
+  assert.notEqual(env.get('TRACCAR_ENABLED'), 'true');
+  assert.notEqual(env.get('SPEECH_ENABLED'), 'true');
+  assert.equal(env.has('TRACCAR_DATABASE_MODE'),false);
+  assert.equal(env.has('TRACCAR_ADMIN_PASSWORD'),false);
+  assert.equal(env.has('TRACCAR_DATABASE_PASSWORD'),false);
   const manual = parseEnv(build({ flavor: 'production', sets: ['SQS_ENABLED=false'] }).env);
   assert.equal(manual.get('SQS_ENABLED'), 'false');
 });
@@ -118,7 +104,7 @@ test('Canary has an isolated project, URL, network and ports', () => {
   assert.equal(env.get('ARGWS_CONNECT_API_HOST_PORT'),'38084');
   assert.equal(env.get('ARGWS_CONNECT_DOCS_HOST_PORT'),'38184');
   assert.match(env.get('SERVER_URL'),/canary/);
-  assert.equal(env.get('COMPOSE_PROFILES'),'operations,traccar,transcription');
+  assert.equal(env.get('COMPOSE_PROFILES'),'operations');
 });
 
 test('offline import identifies environment and reuses secrets without SSH or Docker mutations', (t) => {
@@ -132,55 +118,31 @@ test('offline import identifies environment and reuses secrets without SSH or Do
   assert.equal(inspection.detectedFlavor,'canary');
   assert.equal(inspection.requiresSSH,false);
   assert.equal(inspection.project,'argws-connect-canary');
-  const edited=build({importDir:directory,modules:'operations,traccar,transcription,pusher',sets:[]});
+  const edited=build({importDir:directory,modules:'operations,pusher',sets:[]});
   assert.equal(parseEnv(edited.env).get('AUTHENTICATION_API_KEY'),apiKey);
   assert.equal(parseEnv(edited.env).get('CUSTOM_USER_PARAMETER'),'safe-value');
   assert.equal(parseEnv(edited.env).get('PUSHER_ENABLED'),'true');
-  assert.equal(parseEnv(edited.env).get('NATS_ENABLED'),'false', 'preserve the imported disabled broker flag');
+  assert.equal(parseEnv(edited.env).has('NATS_ENABLED'),false);
   assert.match(edited.compose,/api-argws-connect-canary:/);
   assert.doesNotMatch(edited.compose,/service-control|docker\.sock/);
-  assert.throws(()=>build({importDir:directory,modules:'operations,traccar,transcription,unknown',sets:[]}),/desconhecido/);
+  assert.throws(()=>build({importDir:directory,modules:'operations,unknown',sets:[]}),/desconhecido/);
 });
 
-test('Deployer respects dedicated Traccar DB selection while leaving shared mode separate', () => {
-  const shared = parseEnv(build({ flavor:'production', modules:'operations,traccar', sets:[] }).env);
-  const dedicated = parseEnv(build({
-    flavor:'production', modules:'operations,traccar', sets:['TRACCAR_DATABASE_MODE=dedicated'],
-  }).env);
-  assert.equal(shared.get('TRACCAR_DATABASE_MODE'),'shared');
-  assert.equal(shared.get('TRACCAR_DATABASE_HOST'),'postgres-argws-connect-production');
-  assert.equal(shared.get('TRACCAR_LEGACY_DB_PROFILE'),'traccar-dedicated');
-  assert.equal(dedicated.get('TRACCAR_DATABASE_MODE'),'dedicated');
-  assert.equal(dedicated.get('TRACCAR_DATABASE_HOST'),'traccar-postgres-argws-connect-production');
-  assert.equal(dedicated.get('TRACCAR_LEGACY_DB_PROFILE'),'traccar');
-  const disabled = parseEnv(build({ flavor:'production',modules:'operations',sets:[] }).env);
-  assert.equal(disabled.get('TRACCAR_ENABLED'),'false');
-  assert.equal(disabled.has('SPEECH_ENABLED'),false,'new optional speech disabled state is implicit in lean env');
-  assert.equal(disabled.get('COMPOSE_PROFILES'),'operations');
+test('retired services absent, PostgreSQL core and optional MySQL/cloud remain',()=>{
+ const result=build({flavor:'production',sets:[]});
+ for(const name of ['nats','kafka','zookeeper','traccar','traccar-postgres'])assert.doesNotMatch(result.compose,new RegExp('^  '+name+'(?:-|:)','m'));
+ for(const name of ['postgres','mysql','transcription-service','rabbitmq'])assert.ok(result.compose.includes('  '+name+'-argws-connect-production:'));
 });
-
-test('disabled transports remain in full deployment for later selection', () => {
-  const result=build({flavor:'production',sets:[]});
-  for(const name of ['nats','kafka','zookeeper','transcription-service','traccar']){
-    assert.ok(result.compose.includes('  '+name+'-argws-connect-production:'), name);
-  }
-  assert.equal(parseEnv(result.env).get('SQS_ENABLED')||'','');
-  assert.equal(parseEnv(result.env).get('PUSHER_ENABLED')||'','');
-});
-
-test('bloqueia token Traccar igual a chave da API', () => {
-  assert.throws(() => build({
-    flavor: 'develop',
-    modules: 'traccar',
-    traccarAuth: 'token',
-    traccarToken: 'same-secret',
-    sets: ['AUTHENTICATION_API_KEY=same-secret'],
-  }), /nao pode reutilizar/);
+test('external Traccar uses explicit separate token and no internal Docker service',()=>{
+ const sets=['TRACCAR_ENABLED=true','TRACCAR_MODE=external','TRACCAR_URL=https://external.example.invalid','TRACCAR_RECEIVER_URL=https://receiver.example.invalid','TRACCAR_TOKEN=fixture-private-token'];
+ const result=build({flavor:'develop',modules:'operations',sets});
+ assert.equal(parseEnv(result.env).get('TRACCAR_MODE'),'external');
+ assert.throws(()=>build({flavor:'develop',modules:'operations',sets:[...sets,'AUTHENTICATION_API_KEY=fixture-private-token']}),/token exclusivo/);
 });
 
 test('gera somente compose.yaml e .env e valida a saida', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'argws-connect-deployer-'));
-  execFileSync(process.execPath, [tool, 'generate', '--flavor', 'develop', '--modules', 'operations,traccar', '--output', directory], { stdio: 'pipe' });
+  execFileSync(process.execPath, [tool, 'generate', '--flavor', 'develop', '--modules', 'operations', '--output', directory], { stdio: 'pipe' });
   assert.deepEqual(fs.readdirSync(directory).sort(), ['.env', 'compose.yaml']);
   execFileSync(process.execPath, [tool, 'validate', '--directory', directory], { stdio: 'pipe' });
   const envMode = fs.statSync(path.join(directory, '.env')).mode & 0o777;

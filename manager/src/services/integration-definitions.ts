@@ -197,9 +197,7 @@ export const instanceConfigDefinitions: Record<InstanceConfigKey, { label: strin
   webhook: { label: 'Webhooks', description: 'Envio de eventos para sistemas externos.' },
   websocket: { label: 'WebSocket', description: 'Distribuição de eventos em tempo real.' },
   rabbitmq: { label: 'RabbitMQ', description: 'Publicação de eventos em filas RabbitMQ.' },
-  nats: { label: 'NATS', description: 'Distribuição de eventos por NATS.' },
   sqs: { label: 'SQS', description: 'Publicação de eventos em filas SQS.' },
-  kafka: { label: 'Kafka', description: 'Publicação de eventos em tópicos Kafka.' },
   pusher: { label: 'Pusher', description: 'Distribuição de eventos por canais Pusher.' },
   chatwoot: { label: 'Chatwoot', description: 'Sincronização de conversas com uma caixa de atendimento.' },
 }

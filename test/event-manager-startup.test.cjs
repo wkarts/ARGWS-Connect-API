@@ -72,7 +72,7 @@ function harness({ enabled = true, region = '' } = {}) {
   };
   for (const [folder, name] of [
     ['websocket', 'WebsocketController'], ['webhook', 'WebhookController'], ['rabbitmq', 'RabbitmqController'],
-    ['nats', 'NatsController'], ['pusher', 'PusherController'], ['kafka', 'KafkaController'],
+    ['pusher', 'PusherController'],
   ]) dependencies[`@api/integrations/event/${folder}/${folder}.controller`] = {
     [name]: class {
       init() { initialized.push(folder); return Promise.resolve(); }
@@ -127,7 +127,9 @@ if (process.argv[2] === '--startup-fixture') {
     assert.match(result.errors[0].stack, /new SQS/);
     assert.match(result.system[0].message, /SQS indisponível.*inicialização/);
     assert.equal(JSON.stringify(result).includes('fixture-secret-key'), false);
-    assert.ok(result.initialized.includes('kafka'));
+    assert.ok(result.initialized.includes('rabbitmq'));
+    assert.equal(result.initialized.includes('kafka'), false);
+    assert.equal(result.initialized.includes('nats'), false);
     assert.ok(result.initialized.includes('pusher'));
   });
 
@@ -184,7 +186,7 @@ if (process.argv[2] === '--startup-fixture') {
       });
       assert.equal(h.errors.length, 0);
       assert.equal(h.system.length, 0);
-      assert.deepEqual(h.emitted, ['websocket', 'rabbitmq', 'nats', 'webhook', 'pusher', 'kafka']);
+      assert.deepEqual(h.emitted, ['websocket', 'rabbitmq', 'webhook', 'pusher']);
     } finally { client.destroy(); }
   });
 }

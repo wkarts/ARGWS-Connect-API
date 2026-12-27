@@ -248,31 +248,23 @@ class SpeechCancelledError extends Error {
 }
 
 async function modelIdentity(config) {
-  const engine = config.engine || 'whisper.cpp';
+  const engine = config.provider;
   const model = config.local?.model || null;
-  let manifest = {};
-  let manifestBytes;
-  if (config.local?.modelPath) {
-    manifestBytes = await fsp.readFile(path.join(path.resolve(config.local.modelPath), '.speech-model-checksums.json'));
-    manifest = JSON.parse(manifestBytes.toString('utf8'));
-    if (manifest.engine && manifest.engine !== engine) throw withCode(new Error('O formato do modelo não corresponde ao engine.'), 'MODEL_FORMAT_MISMATCH');
-    if (manifest.model && manifest.model !== model) throw withCode(new Error('SPEECH_MODEL diverge do modelo provisionado.'), 'MODEL_MISMATCH');
-  }
+  if (!['openai','google'].includes(engine) || !model) throw withCode(new Error('Provider cloud não configurado.'),'ENGINE_UNSUPPORTED');
   return {
-    engine, effectiveModel: manifest.model || model, model: manifest.model || model,
-    modelRevision: manifest.revision || (manifestBytes ? 'sha256:' + require('node:crypto').createHash('sha256').update(manifestBytes).digest('hex') : null),
-    threads: config.inferenceThreads || 1, interThreads: config.inferenceInterThreads || 1,
-    timestamps: true, incrementalChunks: true, maxChunkSeconds: Math.min(30, config.chunkSeconds || 30),
+    engine, effectiveModel:model, model,
+    modelRevision: config.local?.revision || 'cloud:'+engine+':'+model,
+    timestamps: engine==='google'||model==='whisper-1', incrementalChunks:true,
+    maxChunkSeconds: Math.min(30,config.chunkSeconds||30),
   };
 }
 
 function createProvider(config, dependencies = {}) {
-  if (config.provider !== 'local') throw new Error('SPEECH_PROVIDER não suportado: ' + config.provider);
-  const engine = config.engine || 'whisper.cpp';
-  if (engine !== 'whisper.cpp') throw withCode(new Error('Engine não suportado; não há fallback automático.'), 'ENGINE_UNSUPPORTED');
+  if (!['openai','google'].includes(config.provider)) throw new Error('SPEECH_PROVIDER deve ser openai ou google.');
+  const engine = config.provider;
   let enginePipeline;
   const loadPipeline = dependencies.createPipeline || (() => {
-    enginePipeline ||= require('./whisper-cpp').createWhisperCpp(config);
+    enginePipeline ||= require('./cloud-provider').createCloudPipeline(config, dependencies);
     return Promise.resolve(enginePipeline);
   });
   const decode = dependencies.decodeAudio || (async (filePath, options) => {
@@ -292,9 +284,8 @@ function createProvider(config, dependencies = {}) {
       identity = await identityForJob();
       const transcriber = await loadPipeline();
       await transcriber.warmup?.();
-      // This tests model execution and backend compatibility, not pt-BR quality.
-      await transcriber(new Float32Array(1600), { task: 'transcribe', return_timestamps: false });
-      return { ...identity, loaded: true, modelVerified: true, lastSuccessfulInferenceAt: new Date().toISOString() };
+      // Validate configuration without sending test audio or billing the provider.
+      return { ...identity, loaded:true, modelVerified:true, lastSuccessfulInferenceAt:null };
     },
 
     async transcribeChunk(filePath, input = {}) {
@@ -364,7 +355,7 @@ function createProvider(config, dependencies = {}) {
         // energy threshold, and never hallucinate words in an all-zero chunk.
         const result = config.skipDigitalSilence && isDigitalSilence(samples) ? { text: '', chunks: [] } : await (await loadPipeline())(samples, {
           task: 'transcribe', return_timestamps: returnTimestamps,
-          ...(languageCode(input.language) ? { language: languageCode(input.language) } : {}),
+          ...(languageCode(input.language) ? { language: input.language } : {}),
         });
         if (input.isCancelled?.()) throw new SpeechCancelledError();
         const text = mergeOverlappingText(checkpoint.text || '', String(result?.text || '').trim());
@@ -389,7 +380,7 @@ function createProvider(config, dependencies = {}) {
         await input.onProgress?.({ stage: done ? 'finalizing' : 'chunk_completed',
           processedDurationMs: endMs,
           processedChunks: nextChunkIndex + 1, partialText: text });
-        if (done && !text) throw withCode(new Error('O motor local não reconheceu fala neste áudio.'), 'NO_SPEECH');
+        if (done && !text) throw withCode(new Error('O provedor cloud não reconheceu fala neste áudio.'), 'NO_SPEECH');
         return {
           done, checkpoint: nextCheckpoint,
           result: done ? { text, language: languageCode(input.language) || null,

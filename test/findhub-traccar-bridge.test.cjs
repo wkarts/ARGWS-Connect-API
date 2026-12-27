@@ -10,7 +10,7 @@ const ts = require('typescript');
 
 const root = path.resolve(__dirname, '..');
 
-function loadClient(env) {
+function loadClient(env, transport=fetch) {
   const source = fs.readFileSync(
     path.join(root, 'src/api/integrations/channel/findhub/services/traccar-client.ts'),
     'utf8',
@@ -28,7 +28,7 @@ function loadClient(env) {
     URL,
     URLSearchParams,
     AbortSignal,
-    fetch,
+    fetch: transport,
     setTimeout,
     clearTimeout,
     console,
@@ -140,14 +140,13 @@ test('Find Hub bridge sends battery metadata and deletes only its owned Traccar 
   try {
     const env = {
       TRACCAR_ENABLED: 'true',
-      TRACCAR_MODE: 'internal',
-      TRACCAR_INTERNAL_URL: `http://127.0.0.1:${port}`,
-      TRACCAR_INTERNAL_RECEIVER_URL: `http://127.0.0.1:${port}`,
-      TRACCAR_ADMIN_EMAIL: 'admin@example.invalid',
-      TRACCAR_ADMIN_PASSWORD: 'server-only-password',
+      TRACCAR_MODE: 'external',
+      TRACCAR_URL: 'https://fixture.example.invalid',
+      TRACCAR_RECEIVER_URL: 'https://fixture.example.invalid',
+      TRACCAR_TOKEN: 'fixture-only-token',
     };
-    const { TraccarClient, traccarUniqueId } = loadClient(env);
-    const client = new TraccarClient({ mode: 'internal' });
+    const { TraccarClient, traccarUniqueId } = loadClient(env,(url,options)=>{const parsed=new URL(url);assert.equal(parsed.origin,'https://fixture.example.invalid');return fetch(`http://127.0.0.1:${port}`+parsed.pathname+parsed.search,options);});
+    const client = new TraccarClient({ mode: 'external' });
     const uniqueId = traccarUniqueId('instance-1', 'device-1');
     const provisioned = await client.provision('instance-1', 'device-1', 'Veículo 01', {
       findhubBatteryTier: 'HIGH',

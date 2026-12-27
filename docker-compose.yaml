@@ -19,16 +19,8 @@ services:
     env_file:
     - .env
     environment:
-      OMP_WAIT_POLICY: PASSIVE
-      MKL_NUM_THREADS: ${SPEECH_INFERENCE_THREADS:-1}
-      OPENBLAS_NUM_THREADS: ${SPEECH_INFERENCE_THREADS:-1}
-      OMP_NUM_THREADS: ${SPEECH_INFERENCE_THREADS:-1}
       DICTATION_JOB_DEADLINE_SECONDS: ${DICTATION_JOB_DEADLINE_SECONDS:-120}
       DICTATION_MAX_DURATION_SECONDS: ${DICTATION_MAX_DURATION_SECONDS:-60}
-      SPEECH_WHISPER_MODEL_SHA256: ${SPEECH_WHISPER_MODEL_SHA256:-}
-      SPEECH_WHISPER_MODEL_FILE: ${SPEECH_WHISPER_MODEL_FILE:-/models/whisper.cpp/base-q5_1/ggml-base-q5_1.bin}
-      SPEECH_WHISPER_CPP_PORT: ${SPEECH_WHISPER_CPP_PORT:-8178}
-      SPEECH_WHISPER_CPP_BINARY: ${SPEECH_WHISPER_CPP_BINARY:-/usr/local/bin/whisper-server}
       SPEECH_CONTROL_TIMEOUT_MS: ${SPEECH_CONTROL_TIMEOUT_MS:-10000}
       SPEECH_CONTROL_PROBE_INTERVAL_MS: ${SPEECH_CONTROL_PROBE_INTERVAL_MS:-2500}
       SPEECH_DICTATION_WEIGHT: ${SPEECH_DICTATION_WEIGHT:-3}
@@ -36,10 +28,7 @@ services:
       SPEECH_CHUNK_DEADLINE_SECONDS: ${SPEECH_CHUNK_DEADLINE_SECONDS:-180}
       SPEECH_CHUNK_SECONDS: ${SPEECH_CHUNK_SECONDS:-15}
       SPEECH_MODEL_IDLE_TTL_SECONDS: ${SPEECH_MODEL_IDLE_TTL_SECONDS:-300}
-      SPEECH_INFERENCE_INTER_THREADS: ${SPEECH_INFERENCE_INTER_THREADS:-1}
-      SPEECH_INFERENCE_THREADS: ${SPEECH_INFERENCE_THREADS:-1}
       DICTATION_ENABLED: ${DICTATION_ENABLED:-false}
-      SPEECH_ENGINE: ${SPEECH_ENGINE:-whisper.cpp}
       SPEECH_S3_BUCKET_NAME: ${SPEECH_S3_BUCKET_NAME:-}
       TRANSCRIPTION_ENABLED: ${TRANSCRIPTION_ENABLED:-false}
       SPEECH_ENABLED: ${SPEECH_ENABLED:-${TRANSCRIPTION_ENABLED:-false}}
@@ -48,18 +37,10 @@ services:
       SPEECH_MAX_DURATION_SECONDS: ${SPEECH_MAX_DURATION_SECONDS:-3600}
       SPEECH_TRANSCRIPTION_QUEUE: ${SPEECH_TRANSCRIPTION_QUEUE:-${TRANSCRIPTION_QUEUE:-speech.transcription}}
       SPEECH_DICTATION_QUEUE: ${SPEECH_DICTATION_QUEUE:-speech.dictation}
-      SPEECH_PROVIDER: ${SPEECH_PROVIDER:-${TRANSCRIPTION_PROVIDER:-local}}
-      SPEECH_MODEL: ${SPEECH_MODEL:-whisper-base-q5_1}
-      SPEECH_DEVICE: ${SPEECH_DEVICE:-${TRANSCRIPTION_LOCAL_DEVICE:-cpu}}
-      SPEECH_DTYPE: ${SPEECH_DTYPE:-q5_1}
-      TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-local}
+      SPEECH_PROVIDER: ${SPEECH_PROVIDER:-${TRANSCRIPTION_PROVIDER:-openai}}
+      TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-openai}
       TRANSCRIPTION_QUEUE: ${TRANSCRIPTION_QUEUE:-speech.transcription}
       TRANSCRIPTION_MAX_AUDIO_BYTES: ${TRANSCRIPTION_MAX_AUDIO_BYTES:-26214400}
-      TRANSCRIPTION_LOCAL_MODEL: ${TRANSCRIPTION_LOCAL_MODEL:-whisper-base-q5_1}
-      TRANSCRIPTION_LOCAL_DEVICE: ${TRANSCRIPTION_LOCAL_DEVICE:-cpu}
-      TRANSCRIPTION_LOCAL_DTYPE: ${TRANSCRIPTION_LOCAL_DTYPE:-q5_1}
-      SPEECH_MODEL_PATH: ${SPEECH_MODEL_PATH:-/models/whisper.cpp/base-q5_1}
-      SPEECH_MODEL_CACHE_DIR: ${SPEECH_MODEL_CACHE_DIR:-/models}
       SPEECH_PCM_FAST_PATH: ${SPEECH_PCM_FAST_PATH:-true}
       SPEECH_SKIP_DIGITAL_SILENCE: ${SPEECH_SKIP_DIGITAL_SILENCE:-true}
       SPEECH_PREWARM: ${SPEECH_PREWARM:-false}
@@ -86,8 +67,6 @@ services:
     pids_limit: 128
     tmpfs:
     - /tmp:size=${SPEECH_SERVICE_TMPFS_SIZE:-128m},mode=1777,noexec,nosuid,nodev
-    volumes:
-    - ${SPEECH_MODELS_HOST_PATH:-./models}:/models:ro
     networks:
     - argws-connect-net
     healthcheck:
@@ -113,7 +92,6 @@ services:
     env_file:
       - .env
     environment:
-      SPEECH_ENGINE: ${SPEECH_ENGINE:-whisper.cpp}
       SPEECH_S3_BUCKET_NAME: ${SPEECH_S3_BUCKET_NAME:-}
       SPEECH_ENABLED: ${SPEECH_ENABLED:-${TRANSCRIPTION_ENABLED:-false}}
       TRANSCRIPTION_ENABLED: ${TRANSCRIPTION_ENABLED:-false}
@@ -125,10 +103,6 @@ services:
       TRACCAR_RECEIVER_URL: "${TRACCAR_RECEIVER_URL:-}"
       TRACCAR_TOKEN: "${TRACCAR_TOKEN:-}"
       TRACCAR_ALLOWED_ORIGINS: "${TRACCAR_ALLOWED_ORIGINS:-}"
-      TRACCAR_INTERNAL_URL: "${TRACCAR_INTERNAL_URL:-http://traccar:8082}"
-      TRACCAR_INTERNAL_RECEIVER_URL: "${TRACCAR_INTERNAL_RECEIVER_URL:-http://traccar:5055}"
-      TRACCAR_ADMIN_EMAIL: "${TRACCAR_ADMIN_EMAIL:-connect-admin@localhost.invalid}"
-      TRACCAR_ADMIN_PASSWORD: "${TRACCAR_ADMIN_PASSWORD:-}"
       FINDHUB_HISTORY_RETENTION_DAYS: "${FINDHUB_HISTORY_RETENTION_DAYS:-30}"
       FINDHUB_MAP_TILE_URL: "${FINDHUB_MAP_TILE_URL:-}"
       FINDHUB_CREDENTIALS_KEY: "${FINDHUB_CREDENTIALS_KEY:-}"
@@ -151,15 +125,11 @@ services:
       DATABASE_MIGRATION_MAX_ATTEMPTS: ${DATABASE_MIGRATION_MAX_ATTEMPTS:-60}
       DATABASE_MIGRATION_RETRY_SECONDS: ${DATABASE_MIGRATION_RETRY_SECONDS:-2}
       LOG_QRCODE: ${LOG_QRCODE:-true}
-      SPEECH_MODELS_PATH: ${SPEECH_MODELS_PATH:-/models}
       SPEECH_TRANSCRIPTION_QUEUE: ${SPEECH_TRANSCRIPTION_QUEUE:-${TRANSCRIPTION_QUEUE:-speech.transcription}}
       SPEECH_DICTATION_QUEUE: ${SPEECH_DICTATION_QUEUE:-speech.dictation}
-      TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-local}
+      TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-openai}
       TRANSCRIPTION_QUEUE: ${TRANSCRIPTION_QUEUE:-speech.transcription}
       TRANSCRIPTION_MAX_AUDIO_BYTES: ${TRANSCRIPTION_MAX_AUDIO_BYTES:-26214400}
-      TRANSCRIPTION_LOCAL_MODEL: ${TRANSCRIPTION_LOCAL_MODEL:-whisper-base-q5_1}
-      TRANSCRIPTION_LOCAL_DEVICE: ${TRANSCRIPTION_LOCAL_DEVICE:-cpu}
-      TRANSCRIPTION_LOCAL_DTYPE: ${TRANSCRIPTION_LOCAL_DTYPE:-q5_1}
       TRANSCRIPTION_SOURCE_RETENTION_SECONDS: ${TRANSCRIPTION_SOURCE_RETENTION_SECONDS:-2592000}
       TRANSCRIPTION_SOURCE_CLEANUP_INTERVAL_SECONDS: ${TRANSCRIPTION_SOURCE_CLEANUP_INTERVAL_SECONDS:-900}
     depends_on:
@@ -175,7 +145,6 @@ services:
       - "${ARGWS_CONNECT_BIND_ADDRESS:-127.0.0.1}:${ARGWS_CONNECT_API_HOST_PORT:-38080}:8080"
     volumes:
       - ${ARGWS_CONNECT_INSTANCES_DATA_PATH:-./volumes/instances}:/argws-connect/instances
-      - ${SPEECH_MODELS_HOST_PATH:-./models}:/models
     networks:
       - argws-connect-net
     healthcheck:
@@ -360,91 +329,6 @@ services:
       start_period: 30s
     logging: *default-logging
 
-  nats:
-    profiles: ["nats", "extended"]
-    image: ${ARGWS_CONNECT_NATS_IMAGE:-ghcr.io/wkarts/argws-connect-nats:2.10-alpine}
-    pull_policy: always
-    container_name: argws_connect_nats
-    restart: unless-stopped
-    command: ["-js", "-m", "8222", "--store_dir", "/data"]
-    expose:
-      - "4222"
-      - "8222"
-    volumes:
-      - ${ARGWS_CONNECT_NATS_DATA_PATH:-./volumes/nats}:/data
-    networks:
-      argws-connect-net:
-        aliases:
-          - argws-connect-nats
-    logging: *default-logging
-
-  zookeeper:
-    depends_on:
-      volume-init:
-        condition: service_healthy
-    profiles: ["kafka", "extended"]
-    image: ${ARGWS_CONNECT_ZOOKEEPER_IMAGE:-ghcr.io/wkarts/argws-connect-zookeeper:7.5.0}
-    cpu_shares: 256
-    stop_grace_period: 90s
-    pull_policy: always
-    container_name: argws_connect_zookeeper
-    restart: unless-stopped
-    environment:
-      ZOOKEEPER_CLIENT_PORT: 2181
-      ZOOKEEPER_TICK_TIME: 2000
-    expose:
-      - "2181"
-    volumes:
-      - ${ARGWS_CONNECT_ZOOKEEPER_DATA_PATH:-./volumes/zookeeper/data}:/var/lib/zookeeper/data
-      - ${ARGWS_CONNECT_ZOOKEEPER_LOG_PATH:-./volumes/zookeeper/log}:/var/lib/zookeeper/log
-    healthcheck:
-      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/2181"]
-      interval: 15s
-      timeout: 5s
-      retries: 12
-      start_period: 90s
-    networks:
-      argws-connect-net:
-        aliases:
-          - argws-connect-zookeeper
-    logging: *default-logging
-  kafka:
-    profiles: ["kafka", "extended"]
-    image: ${ARGWS_CONNECT_KAFKA_IMAGE:-ghcr.io/wkarts/argws-connect-kafka:7.5.0}
-    cpu_shares: 256
-    stop_grace_period: 90s
-    pull_policy: always
-    container_name: argws_connect_kafka
-    restart: unless-stopped
-    depends_on:
-      zookeeper:
-        condition: service_healthy
-      volume-init:
-        condition: service_healthy
-    environment:
-      KAFKA_BROKER_ID: 1
-      KAFKA_ZOOKEEPER_CONNECT: argws-connect-zookeeper:2181
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://argws-connect-kafka:9092
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
-    expose:
-      - "9092"
-    volumes:
-      - ${ARGWS_CONNECT_KAFKA_DATA_PATH:-./volumes/kafka}:/var/lib/kafka/data
-    healthcheck:
-      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9092"]
-      interval: 15s
-      timeout: 5s
-      retries: 12
-      start_period: 90s
-    networks:
-      argws-connect-net:
-        aliases:
-          - argws-connect-kafka
-    logging: *default-logging
   mysql:
     depends_on:
       mysql-volume-init:
@@ -475,510 +359,6 @@ services:
       retries: 20
       start_period: 40s
     logging: *default-logging
-
-  # BEGIN OPTIONAL TRACCAR
-  traccar:
-    profiles: [traccar]
-    image: ${ARGWS_CONNECT_TRACCAR_IMAGE:-ghcr.io/wkarts/argws-connect-traccar:6.15.3-alpine}
-    restart: unless-stopped
-    cpu_shares: 384
-    stop_grace_period: 90s
-    depends_on:
-      traccar-db-prepare:
-        condition: service_completed_successfully
-    environment:
-      CONFIG_USE_ENVIRONMENT_VARIABLES: "true"
-      DATABASE_DRIVER: org.postgresql.Driver
-      DATABASE_URL: jdbc:postgresql://${TRACCAR_DATABASE_HOST:-traccar-postgres}:5432/traccar
-      DATABASE_USER: traccar
-      DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
-      WEB_PORT: "8082"
-      OSMAND_PORT: "5055"
-      OSMAND_ADDRESS: 0.0.0.0
-      PROTOCOLS_ENABLE: osmand
-      SERVER_STATISTICS: ""
-      GEOCODER_ENABLE: "false"
-      TZ: ${TZ:-America/Bahia}
-    expose: ["8082", "5055"]
-    volumes:
-      - ${ARGWS_CONNECT_TRACCAR_DATA_PATH:-./volumes/traccar}:/opt/traccar/data
-    networks:
-      argws-connect-net:
-        aliases: [traccar]
-    healthcheck:
-      test: ["CMD-SHELL", "wget -S --spider -T 5 http://127.0.0.1:8082/api/server 2>&1 | grep -Eq 'HTTP/[0-9.]+ (200|401)'"]
-      interval: 15s
-      timeout: 5s
-      retries: 12
-      start_period: 60s
-    logging:
-      driver: json-file
-      options:
-        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
-        max-file: "${DOCKER_LOG_MAX_FILE:-5}"
-  traccar-postgres:
-    profiles: ["${TRACCAR_LEGACY_DB_PROFILE:-traccar}"]
-    image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
-    restart: unless-stopped
-    cpu_shares: 512
-    stop_grace_period: 120s
-    environment:
-      POSTGRES_DB: traccar
-      POSTGRES_USER: traccar
-      POSTGRES_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
-      TRACCAR_DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
-    entrypoint: ["/bin/bash", "-ec"]
-    command:
-      - |
-        set -Eeuo pipefail
-        : "$${TRACCAR_DATABASE_PASSWORD:?TRACCAR_DATABASE_PASSWORD nao configurada}"
-        data_directory="$${PGDATA:-/var/lib/postgresql/data}"
-        postgres_pid=''
-        recovery_role_pending=false
-
-        # Empty volume: retain the upstream PostgreSQL initialization behavior.
-        if [ ! -s "$$data_directory/PG_VERSION" ]; then
-          exec /usr/local/bin/docker-entrypoint.sh postgres
-        fi
-
-        # Existing volume: preserve data and reconcile only the missing Traccar identity.
-        if ! command -v gosu >/dev/null 2>&1; then
-          echo 'gosu nao esta disponivel na imagem PostgreSQL do Traccar.' >&2
-          exit 30
-        fi
-
-        start_postgres() {
-          /usr/local/bin/docker-entrypoint.sh postgres &
-          postgres_pid="$$!"
-        }
-
-        shutdown_postgres() {
-          if [ -n "$${postgres_pid:-}" ] && kill -0 "$$postgres_pid" 2>/dev/null; then
-            kill -TERM "$$postgres_pid" 2>/dev/null || true
-          fi
-          if [ -n "$${postgres_pid:-}" ]; then
-            wait "$$postgres_pid" || true
-          fi
-          postgres_pid=''
-        }
-
-        demote_recovery_role() {
-          [ "$$recovery_role_pending" = true ] || return 0
-          if PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -v ON_ERROR_STOP=1 -h 127.0.0.1 -U traccar -d template1 -c 'ALTER ROLE traccar NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS' >/dev/null; then
-            recovery_role_pending=false
-            return 0
-          fi
-          return 1
-        }
-
-        cleanup_recovery_role() {
-          [ "$$recovery_role_pending" = true ] || return 0
-          if demote_recovery_role; then
-            return 0
-          fi
-          shutdown_postgres
-          if printf '%s\n' 'ALTER ROLE traccar NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;' | gosu postgres postgres --single -D "$$data_directory" template1 >/dev/null; then
-            recovery_role_pending=false
-            return 0
-          fi
-          return 1
-        }
-
-        abort_recovery() {
-          code="$$1"
-          message="$$2"
-          echo "$$message" >&2
-          if ! cleanup_recovery_role; then
-            echo 'Nao foi possivel remover os privilegios temporarios de recuperacao do Traccar.' >&2
-          fi
-          shutdown_postgres
-          exit "$$code"
-        }
-
-        on_signal() {
-          cleanup_recovery_role || true
-          shutdown_postgres
-          exit 0
-        }
-        trap on_signal INT TERM
-
-        wait_for_server() {
-          for attempt in $$(seq 1 60); do
-            if [ -S /var/run/postgresql/.s.PGSQL.5432 ]; then
-              return 0
-            fi
-            if ! kill -0 "$$postgres_pid" 2>/dev/null; then
-              wait "$$postgres_pid" || true
-              return 1
-            fi
-            sleep 1
-          done
-          return 1
-        }
-
-        start_postgres
-        if ! wait_for_server; then
-          shutdown_postgres
-          echo 'PostgreSQL do Traccar nao ficou disponivel.' >&2
-          exit 31
-        fi
-
-        # Standard clusters retain the upstream postgres superuser. Prefer that route.
-        admin_ready=false
-        admin_probe=''
-        for attempt in $$(seq 1 60); do
-          if admin_probe="$$(gosu postgres psql --no-password -h /var/run/postgresql -U postgres -d postgres -tAc 'SELECT 1' 2>&1)"; then
-            admin_ready=true
-            break
-          fi
-          if printf '%s' "$$admin_probe" | grep -Fq 'role "postgres" does not exist'; then
-            break
-          fi
-          if ! kill -0 "$$postgres_pid" 2>/dev/null; then
-            shutdown_postgres
-            exit 31
-          fi
-          sleep 1
-        done
-
-        if [ "$$admin_ready" = true ]; then
-          role_exists="$$(gosu postgres psql --no-password -h /var/run/postgresql -U postgres -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname = 'traccar'")"
-          role_created=false
-          if [ "$$role_exists" != 1 ]; then
-            gosu postgres psql --no-password -v ON_ERROR_STOP=1 -v traccar_password="$$TRACCAR_DATABASE_PASSWORD" -h /var/run/postgresql -U postgres -d postgres -c "CREATE ROLE traccar LOGIN PASSWORD :'traccar_password'"
-            role_created=true
-          fi
-
-          database_exists="$$(gosu postgres psql --no-password -h /var/run/postgresql -U postgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'traccar'")"
-          if [ "$$database_exists" != 1 ]; then
-            gosu postgres psql --no-password -v ON_ERROR_STOP=1 -h /var/run/postgresql -U postgres -d postgres -c 'CREATE DATABASE traccar OWNER traccar'
-          elif [ "$$role_created" = true ]; then
-            gosu postgres psql --no-password -v ON_ERROR_STOP=1 -h /var/run/postgresql -U postgres -d postgres -c 'ALTER DATABASE traccar OWNER TO traccar'
-          fi
-        else
-          # A legacy cluster can have a custom initial superuser. Do not mutate an
-          # existing Traccar role or password. Recover only when PostgreSQL proves that
-          # both standard identities are absent, as in a never-finished first startup.
-          target_probe=''
-          if target_probe="$$(PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -h 127.0.0.1 -U traccar -d traccar -tAc 'SELECT 1' 2>&1)" && [ "$$target_probe" = 1 ]; then
-            wait "$$postgres_pid"
-            exit $$?
-          fi
-
-          if ! printf '%s' "$$admin_probe" | grep -Fq 'role "postgres" does not exist' || ! printf '%s' "$$target_probe" | grep -Fq 'role "traccar" does not exist'; then
-            echo 'O volume do PostgreSQL do Traccar possui uma identidade existente que nao sera alterada automaticamente.' >&2
-            [ -z "$$admin_probe" ] || printf '%s\n' "$$admin_probe" >&2
-            [ -z "$$target_probe" ] || printf '%s\n' "$$target_probe" >&2
-            shutdown_postgres
-            exit 32
-          fi
-
-          echo 'Recuperando somente a identidade ausente do PostgreSQL do Traccar.' >&2
-          shutdown_postgres
-          recovery_password="$$(printf '%s' "$$TRACCAR_DATABASE_PASSWORD" | sed "s/'/''/g")"
-          if ! printf "CREATE ROLE traccar LOGIN SUPERUSER CREATEDB CREATEROLE PASSWORD '%s';\n" "$$recovery_password" | gosu postgres postgres --single -D "$$data_directory" template1 >/dev/null; then
-            echo 'Falha ao criar a identidade ausente do Traccar pelo modo de recuperacao do PostgreSQL.' >&2
-            exit 33
-          fi
-          recovery_role_pending=true
-
-          start_postgres
-          if ! wait_for_server; then
-            abort_recovery 33 'PostgreSQL do Traccar nao reiniciou apos a recuperacao da identidade.'
-          fi
-          recovery_ready=false
-          for attempt in $$(seq 1 60); do
-            if PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -h 127.0.0.1 -U traccar -d template1 -tAc 'SELECT 1' | grep -qx 1; then
-              recovery_ready=true
-              break
-            fi
-            if ! kill -0 "$$postgres_pid" 2>/dev/null; then
-              break
-            fi
-            sleep 1
-          done
-          if [ "$$recovery_ready" != true ]; then
-            abort_recovery 33 'A identidade recuperada do Traccar nao conseguiu acessar o PostgreSQL.'
-          fi
-
-          if ! database_exists="$$(PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -h 127.0.0.1 -U traccar -d template1 -tAc "SELECT 1 FROM pg_database WHERE datname = 'traccar'")"; then
-            abort_recovery 33 'Nao foi possivel verificar o banco dedicado do Traccar.'
-          fi
-          if [ "$$database_exists" != 1 ]; then
-            if ! PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -v ON_ERROR_STOP=1 -h 127.0.0.1 -U traccar -d template1 -c 'CREATE DATABASE traccar OWNER traccar'; then
-              abort_recovery 33 'Nao foi possivel criar o banco dedicado do Traccar.'
-            fi
-          elif ! PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -v ON_ERROR_STOP=1 -h 127.0.0.1 -U traccar -d template1 -c 'ALTER DATABASE traccar OWNER TO traccar'; then
-            abort_recovery 33 'Nao foi possivel atribuir o banco dedicado ao Traccar.'
-          fi
-          if ! demote_recovery_role; then
-            abort_recovery 33 'Nao foi possivel remover os privilegios temporarios de recuperacao do Traccar.'
-          fi
-        fi
-
-        # Existing role passwords are intentionally never changed.
-        PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -h 127.0.0.1 -U traccar -d traccar -tAc 'SELECT 1' | grep -qx 1
-        wait "$$postgres_pid"
-    volumes:
-      - ${ARGWS_CONNECT_TRACCAR_DB_PATH:-./volumes/traccar-postgres}:/var/lib/postgresql/data
-    networks: [argws-connect-net]
-    healthcheck:
-      test: ['CMD-SHELL', 'PGPASSWORD="$${TRACCAR_DATABASE_PASSWORD}" psql --no-password -h 127.0.0.1 -U traccar -d traccar -tAc "SELECT 1" | grep -qx 1']
-      interval: 10s
-      timeout: 5s
-      retries: 15
-      start_period: 75s
-  traccar-bootstrap:
-    profiles: [traccar]
-    image: ghcr.io/wkarts/argws-connect-node:22-bookworm-slim
-    pull_policy: always
-    restart: unless-stopped
-    cpu_shares: 128
-    stop_grace_period: 30s
-    depends_on:
-      traccar:
-        condition: service_healthy
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        node - <<'NODE'
-          'use strict';
-          // Internal-only bootstrap. Reuses existing administrators; never resets a
-          // password, changes existing users, or enables public registration.
-          const root = process.env.TRACCAR_INTERNAL_URL || 'http://traccar:8082';
-          const email = process.env.TRACCAR_ADMIN_EMAIL;
-          const password = process.env.TRACCAR_ADMIN_PASSWORD;
-
-          async function main() {
-            if (!email || !password || password.length < 32) {
-              throw new Error('Traccar requires provisioned independent administrator credentials.');
-            }
-            let cookie = '';
-
-            async function request(path, method = 'GET', data, form = false) {
-              const response = await fetch(root + path, {
-                method,
-                redirect: 'error',
-                signal: AbortSignal.timeout(15000),
-                headers: {
-                  ...(cookie ? { Cookie: cookie } : {}),
-                  ...(data ? { 'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json' } : {}),
-                },
-                body: data ? (form ? new URLSearchParams(data).toString() : JSON.stringify(data)) : undefined,
-              });
-              const setCookies = typeof response.headers.getSetCookie === 'function'
-                ? response.headers.getSetCookie()
-                : [response.headers.get('set-cookie') || ''];
-              const session = setCookies
-                .map((entry) => entry.split(';')[0])
-                .find((entry) => entry.startsWith('JSESSIONID='));
-              if (session) cookie = session;
-              if (!response.ok) {
-                const error = new Error('Traccar bootstrap rejected HTTP ' + response.status);
-                error.status = response.status;
-                throw error;
-              }
-              return response.status === 204 ? null : response.json();
-            }
-
-            async function serverInformation() {
-              // Anonymous /api/server is available on the initial onboarding path.
-              // An installed Traccar may require a valid session for the same endpoint.
-              return request('/api/server');
-            }
-
-            let authenticated = false;
-            let initialStatus = 0;
-            for (let n = 0; n < 40; n++) {
-              try {
-                await request('/api/session', 'POST', { email, password }, true);
-                authenticated = true;
-                break;
-              } catch (error) {
-                initialStatus = error.status || 0;
-                if ([400, 401, 403].includes(initialStatus)) break;
-                if (n === 39) throw new Error('Traccar is unavailable after the bounded initialization retry.');
-                await new Promise((resolve) => setTimeout(resolve, 3000));
-              }
-            }
-
-            if (!authenticated) {
-              let state;
-              try {
-                state = await serverInformation();
-              } catch {
-                throw new Error('Traccar refused existing administrator credentials; preserve users and data.');
-              }
-              if (state?.newServer !== true) {
-                throw new Error('Traccar already initialized with different credentials; no user was modified.');
-              }
-              // Only the documented first-run state authorizes creating the initial user.
-              await request('/api/users', 'POST', { name: 'Connect internal service', email, password });
-              cookie = '';
-              await request('/api/session', 'POST', { email, password }, true);
-            }
-
-            const server = await serverInformation();
-            if (server?.newServer === true) {
-              throw new Error('Traccar did not complete its initial account registration.');
-            }
-            if (server?.registration) {
-              await request('/api/server', 'PUT', { ...server, registration: false });
-            }
-            console.log('Traccar interno validado. Administrador autenticado, sem modificar usuários ou credenciais existentes.');
-          }
-
-          main().catch((error) => {
-            // No passwords or cookies in logs, but retain the failure category.
-            console.error('Traccar bootstrap failed:', error instanceof Error ? error.message : 'unknown error');
-            process.exitCode = 1;
-          });
-        NODE
-        touch /tmp/traccar-bootstrap-ready
-        exec tail -f /dev/null
-    environment:
-      TRACCAR_INTERNAL_URL: http://traccar:8082
-      TRACCAR_ADMIN_EMAIL: ${TRACCAR_ADMIN_EMAIL:-connect-admin@localhost.invalid}
-      TRACCAR_ADMIN_PASSWORD: ${TRACCAR_ADMIN_PASSWORD:-}
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    tmpfs: [/tmp]
-    healthcheck:
-      test: ["CMD-SHELL", "test -f /tmp/traccar-bootstrap-ready"]
-      interval: 10s
-      timeout: 3s
-      retries: 12
-      start_period: 5s
-    networks: [argws-connect-net]
-    logging:
-      driver: json-file
-      options:
-        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
-        max-file: "${DOCKER_LOG_MAX_FILE:-5}"
-  traccar-db-prepare:
-    profiles: [traccar]
-    image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
-    pull_policy: always
-    restart: "no"
-    entrypoint: ["/bin/bash", "-ec"]
-    command:
-      - |
-        set -Eeuo pipefail
-        mode="$$TRACCAR_DATABASE_MODE"
-        : "$$TRACCAR_DATABASE_PASSWORD"
-        if [ "$$mode" = shared ]; then
-          : "$$POSTGRES_PASSWORD"
-          export PGPASSWORD="$$POSTGRES_PASSWORD"
-          ready=false
-          for attempt in $$(seq 1 60); do
-            if psql --no-password -X -qAt -h "$$PRIMARY_POSTGRES_HOST" -U "$$POSTGRES_USERNAME" -d postgres -c 'SELECT 1' 2>/dev/null | grep -qx 1; then
-              ready=true
-              break
-            fi
-            sleep 2
-          done
-          if [ "$$ready" != true ]; then
-            echo 'PostgreSQL principal indisponivel; Traccar nao iniciado.' >&2
-            exit 31
-          fi
-          psql --no-password -X -q -v ON_ERROR_STOP=1 -v role_password="$$TRACCAR_DATABASE_PASSWORD" -h "$$PRIMARY_POSTGRES_HOST" -U "$$POSTGRES_USERNAME" -d postgres <<'SQL'
-        SELECT format('CREATE ROLE traccar LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %L', :'role_password')
-        WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'traccar') \gexec
-        SELECT 'CREATE DATABASE traccar OWNER traccar'
-        WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'traccar') \gexec
-        -- An existing Traccar role belongs to its owner: do not change its
-        -- password or privileges automatically. Verify connectivity below.
-        SQL
-          unset PGPASSWORD
-          PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -X -qAt -h "$$PRIMARY_POSTGRES_HOST" -U traccar -d traccar -c 'SELECT 1' | grep -qx 1
-        elif [ "$$mode" = dedicated ]; then
-          ready=false
-          for attempt in $$(seq 1 90); do
-            if PGPASSWORD="$$TRACCAR_DATABASE_PASSWORD" psql --no-password -X -qAt -h "$$LEGACY_POSTGRES_HOST" -U traccar -d traccar -c 'SELECT 1' 2>/dev/null | grep -qx 1; then
-              ready=true
-              break
-            fi
-            sleep 2
-          done
-          if [ "$$ready" != true ]; then
-            echo 'Banco Traccar legado indisponivel; volume e dados preservados.' >&2
-            exit 32
-          fi
-        else
-          echo 'TRACCAR_DATABASE_MODE invalido: use shared ou dedicated.' >&2
-          exit 33
-        fi
-        echo 'Banco Traccar verificado.'
-    environment:
-      TRACCAR_DATABASE_MODE: ${TRACCAR_DATABASE_MODE:-dedicated}
-      TRACCAR_DATABASE_PASSWORD: ${TRACCAR_DATABASE_PASSWORD:-}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
-      POSTGRES_USERNAME: ${POSTGRES_USERNAME:-argws_connect}
-      PRIMARY_POSTGRES_HOST: postgres
-      LEGACY_POSTGRES_HOST: traccar-postgres
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    tmpfs: ["/tmp"]
-    networks: [argws-connect-net]
-    logging:
-      driver: json-file
-      options:
-        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
-        max-file: "${DOCKER_LOG_MAX_FILE:-5}"
-  # END OPTIONAL TRACCAR
-
-  # BEGIN COMPOSE VOLUME INIT
-  volume-init:
-    profiles: ["kafka", "extended"]
-    image: ghcr.io/wkarts/argws-connect-node:22-bookworm-slim
-    pull_policy: always
-    restart: unless-stopped
-    user: "0:0"
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        prepare_directory() {
-          path="$$1"
-          owner="$$2"
-          label="$$3"
-          mkdir -p "$$path"
-          if [ -n "$$(ls -A "$$path")" ]; then
-            actual="$$(stat -c '%u:%g' "$$path")"
-            [ "$$actual" = "$$owner" ] || {
-              echo "$$label contem dados e pertence a $$actual; esperado $$owner. Nenhum dado foi alterado." >&2
-              exit 23
-            }
-            echo "$$label preservado"
-            return
-          fi
-          chown --no-dereference "$$owner" "$$path"
-          chmod u+rwx "$$path"
-          echo "$$label preparado"
-        }
-        prepare_directory /prepared/zookeeper-data 1000:1000 zookeeper-data
-        prepare_directory /prepared/zookeeper-log 1000:1000 zookeeper-log
-        prepare_directory /prepared/kafka 1000:1000 kafka
-        touch /tmp/volume-init-ready
-        exec tail -f /dev/null
-    cap_drop: [ALL]
-    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE]
-    security_opt: ["no-new-privileges:true"]
-    read_only: true
-    tmpfs: [/tmp]
-    healthcheck:
-      test: ["CMD-SHELL", "test -f /tmp/volume-init-ready"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-      start_period: 5s
-    volumes:
-      - ${ARGWS_CONNECT_ZOOKEEPER_DATA_PATH:-./volumes/zookeeper/data}:/prepared/zookeeper-data
-      - ${ARGWS_CONNECT_ZOOKEEPER_LOG_PATH:-./volumes/zookeeper/log}:/prepared/zookeeper-log
-      - ${ARGWS_CONNECT_KAFKA_DATA_PATH:-./volumes/kafka}:/prepared/kafka
-    networks: [argws-connect-net]
-  # END COMPOSE VOLUME INIT
 
   # BEGIN COMPOSE MYSQL VOLUME INIT
   mysql-volume-init:

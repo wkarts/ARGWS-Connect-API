@@ -80,11 +80,11 @@ test('Find Hub publication callers retain the artifact consumed by their release
   }
 });
 
-test('Native speech recognition runs before evidence transport and publication keeps the mandatory default', () => {
-  const action = read('.github/actions/speech-native-smoke/action.yml');
+test('Cloud transport mock runs before evidence transport and publication keeps the mandatory default', () => {
+  const action = read('.github/actions/speech-cloud-smoke/action.yml');
   assert.equal(action.inputs.upload_artifacts.default, 'true');
-  requiredStep(action.runs.steps, /speech-model-provision\.cjs/);
-  requiredStep(action.runs.steps, /scripts\/native-smoke\.cjs/);
+  requiredStep(action.runs.steps, /--network none/);
+  requiredStep(action.runs.steps, /scripts\/cloud-smoke\.cjs/);
   requiredStep(action.runs.steps, /preserve-speech-evidence\.cjs/);
   const transport = uploads(action.runs.steps);
   assert.equal(transport.length, 1);
@@ -93,19 +93,19 @@ test('Native speech recognition runs before evidence transport and publication k
   assert.notEqual(transport[0]['continue-on-error'], true);
   for (const file of ['ghcr-publish-application', 'auto-version-release']) {
     const callers = Object.values(workflow(file).jobs).flatMap((job) => job.steps || [])
-      .filter((step) => step.uses === './.github/actions/speech-native-smoke');
+      .filter((step) => step.uses === './.github/actions/speech-cloud-smoke');
     assert.equal(callers.length, 1, file);
     assert.ok(callers[0].with.upload_artifacts === undefined || callers[0].with.upload_artifacts === 'true', file);
     assert.notEqual(callers[0]['continue-on-error'], true, file);
   }
 });
 
-test('Speech PRs still require native, SQL, RabbitMQ and storage validation', () => {
+test('Speech PRs still require cloud transport, SQL, RabbitMQ and storage validation', () => {
   const source = workflow('speech-integrity');
   const native = source.jobs.native;
   assert.equal(native.if, undefined);
   assert.deepEqual(native.strategy.matrix.include.map((item) => item.arch).sort(), ['amd64', 'arm64']);
-  const smoke = requiredStep(native.steps, /^\.\/\.github\/actions\/speech-native-smoke$/)[0];
+  const smoke = requiredStep(native.steps, /^\.\/\.github\/actions\/speech-cloud-smoke$/)[0];
   assert.equal(expression(smoke.with.upload_artifacts), "github.event_name != 'pull_request'");
   const durable = source.jobs.durable;
   assert.equal(durable.if, undefined);

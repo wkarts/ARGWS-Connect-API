@@ -9,13 +9,7 @@ import { findHubChannelBoundary } from '@api/integrations/channel/findhub/findhu
 import { ChatbotRouter } from '@api/integrations/chatbot/chatbot.router';
 import { EventRouter } from '@api/integrations/event/event.router';
 import { StorageRouter } from '@api/integrations/storage/storage.router';
-import {
-  managerEmbeddingService,
-  managerStorageService,
-  traccarManagerService,
-  transcriptionService,
-  waMonitor,
-} from '@api/server.module';
+import { managerEmbeddingService, managerStorageService, transcriptionService, waMonitor } from '@api/server.module';
 import { observeOperations } from '@api/services/operations.service';
 import { configService, ConfigSessionPhone, Database, Facebook } from '@config/env.config';
 import { fetchLatestWaWebVersion } from '@utils/fetchLatestWaWebVersion';
@@ -34,7 +28,6 @@ import { LabelRouter } from './label.router';
 import { LocalTemplateRouter } from './local-template.router';
 import { ManagerEmbeddingRouter } from './manager-embedding.router';
 import { ManagerStorageRouter } from './manager-storage.router';
-import { ManagerTraccarRouter } from './manager-traccar.router';
 import { OperationsRouter } from './operations.router';
 import { ProxyRouter } from './proxy.router';
 import { MessageRouter } from './sendMessage.router';
@@ -50,7 +43,6 @@ router.use('/operations', new OperationsRouter().router);
 router.use('/diagnostics', new DiagnosticsRouter().router);
 router.use('/manager-api/v1', new ManagerEmbeddingRouter(managerEmbeddingService).router);
 router.use('/manager-api/v1', new ManagerStorageRouter(managerStorageService).router);
-router.use('/manager-api/v1', new ManagerTraccarRouter(traccarManagerService).router);
 const serverConfig = configService.get('SERVER');
 const databaseConfig = configService.get<Database>('DATABASE');
 // Authenticate first: a private instance must never be enumerable by an anonymous request.

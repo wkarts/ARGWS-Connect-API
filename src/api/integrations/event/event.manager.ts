@@ -1,6 +1,4 @@
 import { MetaCloudWebhookDispatcher } from '@api/compat/meta-cloud/meta-cloud-webhook.dispatcher';
-import { KafkaController } from '@api/integrations/event/kafka/kafka.controller';
-import { NatsController } from '@api/integrations/event/nats/nats.controller';
 import { PusherController } from '@api/integrations/event/pusher/pusher.controller';
 import { RabbitmqController } from '@api/integrations/event/rabbitmq/rabbitmq.controller';
 import { SqsController } from '@api/integrations/event/sqs/sqs.controller';
@@ -17,10 +15,8 @@ export class EventManager {
   private websocketController: WebsocketController;
   private webhookController: WebhookController;
   private rabbitmqController: RabbitmqController;
-  private natsController: NatsController;
   private sqsController: SqsController;
   private pusherController: PusherController;
-  private kafkaController: KafkaController;
   private metaCloudDispatcher?: MetaCloudWebhookDispatcher;
 
   constructor(prismaRepository: PrismaRepository, waMonitor: WAMonitoringService) {
@@ -30,10 +26,8 @@ export class EventManager {
     this.websocket = new WebsocketController(prismaRepository, waMonitor);
     this.webhook = new WebhookController(prismaRepository, waMonitor);
     this.rabbitmq = new RabbitmqController(prismaRepository, waMonitor);
-    this.nats = new NatsController(prismaRepository, waMonitor);
     this.sqs = new SqsController(prismaRepository, waMonitor);
     this.pusher = new PusherController(prismaRepository, waMonitor);
-    this.kafka = new KafkaController(prismaRepository, waMonitor);
   }
 
   public set prisma(prisma: PrismaRepository) {
@@ -76,14 +70,6 @@ export class EventManager {
     return this.rabbitmqController;
   }
 
-  public set nats(nats: NatsController) {
-    this.natsController = nats;
-  }
-
-  public get nats() {
-    return this.natsController;
-  }
-
   public set sqs(sqs: SqsController) {
     this.sqsController = sqs;
   }
@@ -99,13 +85,6 @@ export class EventManager {
     return this.pusherController;
   }
 
-  public set kafka(kafka: KafkaController) {
-    this.kafkaController = kafka;
-  }
-  public get kafka() {
-    return this.kafkaController;
-  }
-
   public setMetaCloudDispatcher(dispatcher: MetaCloudWebhookDispatcher): void {
     this.metaCloudDispatcher = dispatcher;
   }
@@ -115,14 +94,12 @@ export class EventManager {
     // A broker connection failure is isolated from HTTP startup and cannot
     // escape as an unhandled Promise rejection.
     void this.rabbitmq.init().catch((error) => new Logger('RabbitmqController').error(error));
-    void this.nats.init().catch((error) => new Logger('NatsController').error(error));
     void this.sqs.init().catch((error) => {
       const logger = new Logger('SqsController');
       logger.error(error);
       logger.system('SQS indisponível na inicialização. Verifique a configuração e a disponibilidade do serviço.');
     });
     void this.pusher.init().catch((error) => new Logger('PusherController').error(error));
-    void this.kafka.init().catch((error) => new Logger('KafkaController').error(error));
   }
 
   public async emit(eventData: {
@@ -143,11 +120,9 @@ export class EventManager {
     }
     await this.websocket.emit(eventData);
     await this.rabbitmq.emit(eventData);
-    await this.nats.emit(eventData);
     await this.sqs.emit(eventData);
     await this.webhook.emit(eventData);
     await this.pusher.emit(eventData);
-    await this.kafka.emit(eventData);
   }
 
   public async setInstance(instanceName: string, data: any): Promise<any> {
@@ -165,15 +140,6 @@ export class EventManager {
         rabbitmq: {
           enabled: data.rabbitmq?.enabled ?? true,
           events: data.rabbitmq?.events,
-        },
-      });
-    }
-
-    if (data.nats) {
-      await this.nats.set(instanceName, {
-        nats: {
-          enabled: data.nats?.enabled ?? true,
-          events: data.nats?.events,
         },
       });
     }
@@ -211,15 +177,6 @@ export class EventManager {
           secret: data.pusher?.secret,
           cluster: data.pusher?.cluster,
           useTLS: data.pusher?.useTLS,
-        },
-      });
-    }
-
-    if (data.kafka) {
-      await this.kafka.set(instanceName, {
-        kafka: {
-          enabled: data.kafka?.enabled ?? true,
-          events: data.kafka?.events,
         },
       });
     }

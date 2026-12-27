@@ -8,7 +8,6 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { loadConfig } = require('../src/config');
 const { createProvider, detectSpeechRegions, chunkRegions, mergeOverlappingText } = require('../src/provider');
-const { verifyModelDirectory } = require('../src/model-checksum');
 
 test('serviço único mantém filas separadas e ignora a antiga seleção de worker', () => {
   const names = ['SPEECH_WORKER_MODE', 'SPEECH_DICTATION_QUEUE', 'TRANSCRIPTION_QUEUE'];
@@ -45,7 +44,7 @@ test('VAD não descarta gravação não vazia com fala abaixo do limiar de energ
   const quietSamples = new Float32Array(16_000).fill(0.001);
   const calls = [];
   const provider = createProvider({
-    provider: 'local',
+    provider: 'openai',
     vadThresholdDb: -45,
     chunkSeconds: 30,
     strideSeconds: 5,
@@ -65,17 +64,9 @@ test('VAD não descarta gravação não vazia com fala abaixo do limiar de energ
   assert.equal(result.text, 'fala em volume baixo');
 });
 
-test('modelo local exige manifesto e rejeita arquivo alterado', async () => {
-  const modelDir = await fs.mkdtemp(path.join(os.tmpdir(), 'speech-model-check-'));
-  try {
-    const model = Buffer.from('fixture-model');
-    await fs.writeFile(path.join(modelDir, 'model.onnx'), model);
-    const digest = createHash('sha256').update(model).digest('hex');
-    await fs.writeFile(path.join(modelDir, '.speech-model-checksums.json'), JSON.stringify({ algorithm: 'sha256', files: { 'model.onnx': digest } }));
-    assert.equal(await verifyModelDirectory(modelDir), 1);
-    await fs.writeFile(path.join(modelDir, 'model.onnx'), 'tampered-model');
-    await assert.rejects(verifyModelDirectory(modelDir), (error) => error.code === 'MODEL_CHECKSUM_MISMATCH');
-  } finally {
-    await fs.rm(modelDir, { recursive: true, force: true });
-  }
+test('cloud identity rejects offline engine without model downloads', async () => {
+  const {modelIdentity}=require('../src/provider');
+  await assert.rejects(modelIdentity({provider:'local',local:{model:'old'}}),e=>e.code==='ENGINE_UNSUPPORTED');
+  const result=await modelIdentity({provider:'openai',local:{model:'whisper-1'}});
+  assert.equal(result.modelRevision,'cloud:openai:whisper-1');
 });

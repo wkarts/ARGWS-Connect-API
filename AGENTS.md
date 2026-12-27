@@ -16,7 +16,7 @@ This document provides comprehensive guidelines for AI agents (Claude, GPT, Curs
   - `api/integrations/` – External service integrations
     - `channel/` – WhatsApp providers (Baileys, Business API, Connect)
     - `chatbot/` – AI/Bot integrations (OpenAI, Dify, Typebot, Chatwoot)
-    - `event/` – Event systems (WebSocket, RabbitMQ, SQS, NATS, Pusher)
+    - `event/` – Event systems (WebSocket, RabbitMQ, SQS, Pusher)
     - `storage/` – File storage (S3, MinIO)
   - `dto/` – Data Transfer Objects (simple classes, no decorators)
   - `guards/` – Authentication/authorization middleware
@@ -241,7 +241,7 @@ const result = await this.prismaRepository.instance.findUnique({
 
 ### Event Integration
 - **Internal events**: EventEmitter2 for application events
-- **External events**: WebSocket, RabbitMQ, SQS, NATS, Pusher
+- **External events**: WebSocket, RabbitMQ, SQS, Pusher
 - **Webhook delivery**: Reliable delivery with retry logic
 
 ## Testing Guidelines

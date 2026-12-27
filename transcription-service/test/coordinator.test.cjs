@@ -13,7 +13,7 @@ const { acquire } = require('../src/admission');
 
 const model = 'Xenova/whisper-small';
 const config = () => ({
-  enabled: true, provider: 'local', engine: 'whisper.cpp', mode: 'pool',
+  enabled: true, provider: 'openai', engine: 'openai', mode: 'pool',
   modes: ['dictation', 'transcription'], poolId: 'fixture',
   local: { model, device: 'cpu', dtype: 'q8' },
   s3: { bucket: 'audio' }, rabbitmq: { uri: 'amqp://fixture', exchange: 'speech' },
@@ -56,14 +56,14 @@ async function harness(overrides = {}) {
     createInferenceClient: () => {
       providerCount += 1; events.push('load');
       const provider = {
-        ready: true, status: { engine: 'whisper.cpp', effectiveModel: model },
+        ready: true, status: { engine: 'openai', effectiveModel: model },
         async warmup() { events.push('warmup'); },
         async stop() { events.push('stop-native'); },
         async cancel() { events.push('cancel-native'); },
         async transcribeChunk(filePath, input) {
           events.push('infer');
           if (overrides.infer) return overrides.infer(filePath, input, provider, events);
-          return { done: true, result: { text: 'olá', durationMs: 1000, effectiveModel: model, engine: 'whisper.cpp', segments: [] } };
+          return { done: true, result: { text: 'olá', durationMs: 1000, effectiveModel: model, engine: 'openai', segments: [] } };
         },
       };
       return provider;
@@ -152,7 +152,7 @@ test('saturação de claims retém a entrega sem incrementar retry ou carregar m
 
 test('yield grava checkpoint antes do ACK e mantém modelo e fonte para o próximo chunk', async () => {
   const checkpoint = { nextChunkIndex: 1, nextOffsetSamples: 400000, text: 'primeira parte',
-    durationMs: 30000, engine: 'whisper.cpp', effectiveModel: model, modelRevision: 'rev1' };
+    durationMs: 30000, engine: 'openai', effectiveModel: model, modelRevision: 'rev1' };
   let round = 0;
   const h = await harness({
     control: async (action, job) => action === 'claim' && job.generation === 2 ? {
@@ -163,7 +163,7 @@ test('yield grava checkpoint antes do ACK e mantém modelo e fonte para o próxi
       if (round++ === 0) return { done: false, checkpoint };
       assert.deepEqual(input.checkpoint, checkpoint);
       return { done: true, result: { text: 'primeira parte segunda parte', durationMs: 45000,
-        engine: 'whisper.cpp', effectiveModel: model, segments: [] } };
+        engine: 'openai', effectiveModel: model, segments: [] } };
     },
   });
   try {
@@ -575,19 +575,23 @@ test('filas e retenções são limitadas e dead-letter não recebe PCM', () => {
 test('engine inválido falha explicitamente em configuração', () => {
   const value = { ...config(), queue: 'speech.transcription.v2', engine: 'unknown',
     s3: { accessKey: 'key', secretKey: 'secret', bucket: 'bucket' }, modelStoragePrefix: 'speech-models' };
-  assert.throws(() => validateConfig(value), /SPEECH_ENGINE/);
+  assert.throws(() => validateConfig(value), /SPEECH_PROVIDER/);
 });
 
-test('provider legado openai não é silenciosamente convertido para local', () => {
-  const before = process.env.SPEECH_PROVIDER;
+test('provider local não é silenciosamente convertido para cloud; OpenAI exige credencial', () => {
+  const before=process.env.SPEECH_PROVIDER;
+  const key=process.env.SPEECH_OPENAI_API_KEY;
   try {
-    process.env.SPEECH_PROVIDER = 'openai';
-    const loaded = loadConfig();
-    assert.equal(loaded.provider, 'openai');
-    assert.throws(() => validateConfig({ ...config(), provider: loaded.provider, queue: 'speech.transcription.v2',
-      s3: { accessKey: 'key', secretKey: 'secret', bucket: 'bucket' }, modelStoragePrefix: 'speech-models' }), /migrar o provider/);
+    process.env.SPEECH_PROVIDER='local';
+    const fixture={...config(),provider:loadConfig().provider,engine:'local',queue:'speech.transcription.v2',s3:{accessKey:'key',secretKey:'secret',bucket:'bucket'}};
+    assert.throws(()=>validateConfig(fixture),/SPEECH_PROVIDER/);
+    delete process.env.SPEECH_OPENAI_API_KEY;
+    process.env.SPEECH_PROVIDER='openai';
+    assert.equal(loadConfig().provider,'openai');
+    assert.throws(()=>validateConfig({...fixture,provider:'openai',engine:'openai'}),/SPEECH_OPENAI_API_KEY/);
   } finally {
-    if (before === undefined) delete process.env.SPEECH_PROVIDER; else process.env.SPEECH_PROVIDER = before;
+    if(before===undefined)delete process.env.SPEECH_PROVIDER;else process.env.SPEECH_PROVIDER=before;
+    if(key===undefined)delete process.env.SPEECH_OPENAI_API_KEY;else process.env.SPEECH_OPENAI_API_KEY=key;
   }
 });
 

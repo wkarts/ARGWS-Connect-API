@@ -151,8 +151,6 @@ const ID_OPEN: i32 = 102;
 const ID_BROWSE: i32 = 103;
 const ID_BROWSE_IMPORT: i32 = 104;
 const ID_READ_IMPORT: i32 = 105;
-const ID_CREDENTIALS: i32 = 110;
-const ID_TOKEN_MODE: i32 = 111;
 const ID_FORCE: i32 = 112;
 
 const ID_FLAVOR: i32 = 200;
@@ -161,19 +159,13 @@ const ID_FROM_ENV: i32 = 202;
 const ID_SERVER_URL: i32 = 203;
 const ID_DOCS_URL: i32 = 204;
 const ID_PROJECT_NAME: i32 = 205;
-const ID_TOKEN: i32 = 206;
 const ID_IMPORT_DIR: i32 = 207;
 
 const ID_OPERATIONS: i32 = 300;
-const ID_NATS: i32 = 301;
-const ID_KAFKA: i32 = 302;
-const ID_EXTENDED: i32 = 303;
 const ID_MYSQL: i32 = 304;
-const ID_TRACCAR: i32 = 305;
 const ID_TRANSCRIPTION: i32 = 306;
 const ID_PUSHER: i32 = 307;
 const ID_SQS: i32 = 308;
-const ID_TRACCAR_DB_DEDICATED: i32 = 309;
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
@@ -416,30 +408,18 @@ unsafe fn read_import(hwnd: H) -> Result<(), String> {
     if dir.trim().is_empty() { return Err("Escolha uma pasta local para importar.".into()) }
     let report = gui_inspect(dir.trim())?;
     set_text(hwnd, ID_PROJECT_NAME, &report.project);
-    SendMessageW(GetDlgItem(hwnd, ID_TRACCAR_DB_DEDICATED), 0x00f1,
-        usize::from(report.traccar_database_mode == "dedicated"), 0);
     set_text(hwnd, ID_SERVER_URL, &report.public_url);
     if let Some(index) = argws_connect_deployer::GUI_FLAVORS.iter()
         .position(|flavor| *flavor == report.flavor) {
         SendMessageW(GetDlgItem(hwnd, ID_FLAVOR), CB_SETCURSEL, index, 0);
     }
     for (id, name) in [
-        (ID_OPERATIONS, "operations"), (ID_NATS, "nats"), (ID_KAFKA, "kafka"),
-        (ID_EXTENDED, "extended"), (ID_MYSQL, "mysql"), (ID_TRACCAR, "traccar"),
+        (ID_OPERATIONS, "operations"),
+        (ID_MYSQL, "mysql"),
         (ID_TRANSCRIPTION, "transcription"), (ID_PUSHER, "pusher"), (ID_SQS, "sqs"),
     ] {
         SendMessageW(GetDlgItem(hwnd, id), 0x00f1,
             usize::from(report.modules.iter().any(|item| item == name)), 0);
-    }
-    if report.has_traccar_token {
-        SendMessageW(GetDlgItem(hwnd, ID_CREDENTIALS), 0x00f1, 0, 0);
-        SendMessageW(GetDlgItem(hwnd, ID_TOKEN_MODE), 0x00f1, 1, 0);
-        // Tokens remain solely in the imported .env; never show them in the UI.
-        set_text(hwnd, ID_TOKEN, "");
-        SendMessageW(GetDlgItem(hwnd, ID_TOKEN), EM_SETREADONLY, 1, 0);
-    } else {
-        SendMessageW(GetDlgItem(hwnd, ID_CREDENTIALS), 0x00f1, 1, 0);
-        SendMessageW(GetDlgItem(hwnd, ID_TOKEN_MODE), 0x00f1, 0, 0);
     }
     set_status(&format!(
         "Importação local: {} | banco {} | {} módulos | {} segredos reutilizáveis. SSH não utilizado.",
@@ -480,11 +460,7 @@ unsafe fn request(hwnd: H) -> Result<GuiGenerateRequest, String> {
     let mut modules = Vec::new();
     for (id, name) in [
         (ID_OPERATIONS, "operations"),
-        (ID_NATS, "nats"),
-        (ID_KAFKA, "kafka"),
-        (ID_EXTENDED, "extended"),
         (ID_MYSQL, "mysql"),
-        (ID_TRACCAR, "traccar"),
         (ID_TRANSCRIPTION, "transcription"),
         (ID_PUSHER, "pusher"),
         (ID_SQS, "sqs"),
@@ -493,11 +469,6 @@ unsafe fn request(hwnd: H) -> Result<GuiGenerateRequest, String> {
             modules.push(name.to_string());
         }
     }
-    let auth = if checked(hwnd, ID_TOKEN_MODE) {
-        "token".to_string()
-    } else {
-        "credentials".to_string()
-    };
     let optional_path = text(hwnd, ID_FROM_ENV);
     let import_dir = text(hwnd, ID_IMPORT_DIR);
     Ok(GuiGenerateRequest {
@@ -507,9 +478,9 @@ unsafe fn request(hwnd: H) -> Result<GuiGenerateRequest, String> {
         from_env: (import_dir.trim().is_empty() && !optional_path.trim().is_empty())
             .then(|| PathBuf::from(optional_path.trim())),
         import_dir: (!import_dir.trim().is_empty()).then(|| PathBuf::from(import_dir.trim())),
-        traccar_auth: if !import_dir.trim().is_empty() { String::new() } else { auth },
-        traccar_token: text(hwnd, ID_TOKEN).trim().to_string(),
-        traccar_dedicated: checked(hwnd, ID_TRACCAR_DB_DEDICATED),
+        traccar_auth: String::new(),
+        traccar_token: String::new(),
+        traccar_dedicated: false,
         traccar_admin_email: String::new(),
         server_url: text(hwnd, ID_SERVER_URL).trim().to_string(),
         docs_url: text(hwnd, ID_DOCS_URL).trim().to_string(),
@@ -626,25 +597,13 @@ unsafe extern "system" fn procedure(hwnd: H, message: u32, wparam: usize, _lpara
 
             label(hwnd, "Módulos opcionais", 26, 384, 160, 26);
             checkbox(hwnd, ID_OPERATIONS, "Operations", 190, 380, 130);
-            checkbox(hwnd, ID_NATS, "NATS", 330, 380, 100);
-            checkbox(hwnd, ID_KAFKA, "Kafka", 440, 380, 100);
-            checkbox(hwnd, ID_EXTENDED, "Extended", 550, 380, 120);
-            checkbox(hwnd, ID_MYSQL, "MySQL (alternativo)", 670, 380, 160);
-            checkbox(hwnd, ID_TRACCAR, "Traccar", 190, 412, 130);
-            checkbox(hwnd, ID_TRANSCRIPTION, "Transcrição", 330, 412, 145);
-            checkbox(hwnd, ID_PUSHER, "Pusher", 490, 412, 130);
-            checkbox(hwnd, ID_SQS, "SQS", 635, 412, 140);
+            checkbox(hwnd, ID_MYSQL, "MySQL (alternativo)", 330, 380, 200);
+            checkbox(hwnd, ID_TRANSCRIPTION, "Transcrição cloud", 190, 412, 160);
+            checkbox(hwnd, ID_PUSHER, "Pusher", 360, 412, 130);
+            checkbox(hwnd, ID_SQS, "SQS", 500, 412, 140);
             SendMessageW(GetDlgItem(hwnd, ID_OPERATIONS), 0x00f1, 1, 0);
-            SendMessageW(GetDlgItem(hwnd, ID_TRACCAR), 0x00f1, 1, 0);
-            SendMessageW(GetDlgItem(hwnd, ID_TRANSCRIPTION), 0x00f1, 1, 0);
-            checkbox(hwnd, ID_TRACCAR_DB_DEDICATED, "Banco PostgreSQL dedicado do Traccar (compatibilidade)", 190, 440, 580);
 
-            label(hwnd, "Autenticação Traccar", 26, 485, 160, 26);
-            radio(hwnd, ID_CREDENTIALS, "Credenciais internas (recomendado)", 190, 481, 270);
-            radio(hwnd, ID_TOKEN_MODE, "Token existente", 470, 481, 170);
-            SendMessageW(GetDlgItem(hwnd, ID_CREDENTIALS), 0x00f1, 1, 0);
-            edit(hwnd, ID_TOKEN, "", 650, 481, 178);
-            SendMessageW(GetDlgItem(hwnd, ID_TOKEN), EM_SETREADONLY, 1, 0);
+            label(hwnd, "Traccar externo e credenciais de transcrição cloud: configure no .env privado.", 26, 470, 800, 26);
             checkbox(hwnd, ID_FORCE, "Permitir substituir compose.yaml e .env existentes", 190, 517, 420);
 
             label(hwnd, "Stack para importar", 26, 555, 158, 26);
@@ -677,18 +636,6 @@ unsafe extern "system" fn procedure(hwnd: H, message: u32, wparam: usize, _lpara
                 }
                 ID_READ_IMPORT => {
                     if let Err(error) = read_import(hwnd) { alert(hwnd, &error); }
-                }
-                ID_CREDENTIALS => {
-                    SendMessageW(GetDlgItem(hwnd, ID_CREDENTIALS), 0x00f1, 1, 0);
-                    SendMessageW(GetDlgItem(hwnd, ID_TOKEN_MODE), 0x00f1, 0, 0);
-                    SendMessageW(GetDlgItem(hwnd, ID_TOKEN), EM_SETREADONLY, 1, 0);
-                    EnableWindow(GetDlgItem(hwnd, ID_TOKEN), 0);
-                }
-                ID_TOKEN_MODE => {
-                    SendMessageW(GetDlgItem(hwnd, ID_CREDENTIALS), 0x00f1, 0, 0);
-                    SendMessageW(GetDlgItem(hwnd, ID_TOKEN_MODE), 0x00f1, 1, 0);
-                    SendMessageW(GetDlgItem(hwnd, ID_TOKEN), EM_SETREADONLY, 0, 0);
-                    EnableWindow(GetDlgItem(hwnd, ID_TOKEN), 1);
                 }
                 _ => {}
             }

@@ -1,4 +1,4 @@
-import {test} from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';import ts from 'typescript';
+import {test} from 'node:test';import assert from 'node:assert/strict';import {readFileSync,existsSync} from 'node:fs';import vm from 'node:vm';import ts from 'typescript';
 function load(file){const module={exports:{}};vm.runInNewContext(ts.transpileModule(readFileSync(new URL('../src/services/'+file,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{module,exports:module.exports,Date,Response,TextDecoder,AbortSignal,console});return module.exports}
 const {applyFindHubUpdate}=load('findhub-live-state.ts');const {project,unproject}=load('findhub-map.ts');const {readFindHubStream,findHubAvailability}=load('findhub-stream.ts');
 const snapshot=()=>({instanceId:'a',connected:true,devices:[{id:'one'}],counts:{devices:1,tracking:0},settings:{},traccar:{}});
@@ -23,15 +23,14 @@ test('Find Hub map complies with tile identification without changing platform p
  assert.doesNotMatch(source,/no-cache|cacheBust|Date.now\(\).*tile/);
  assert.match(source,/OpenStreetMap contributors/);
 });
-test('Traccar has its own fleet map and responsive console',()=>{
- const view=readFileSync(new URL('../src/views/TraccarView.vue',import.meta.url),'utf8');
- const map=readFileSync(new URL('../src/components/TraccarMap.vue',import.meta.url),'utf8');
- assert.match(view,/TraccarMap/);
- assert.doesNotMatch(view,/FindHubMap/);
- for(const value of ['Frota Traccar','Online no Traccar','Estado retornado pelo Traccar','Última posição','Bateria','Latitude','Longitude'])assert.match(view,new RegExp(value));
- for(const value of ['Dispositivos Traccar','Todos os dispositivos','Buscar dispositivo','Online','Offline','Enquadrar dispositivos','traccar-device-drawer','traccar-map-tools'])assert.match(map,new RegExp(value));
- assert.match(map,/@media\(max-width:560px\)/);
- assert.match(map,/positions|devices/);
+test('Find Hub preserves external Traccar integration without internal fleet console',()=>{
+ const view=readFileSync(new URL('../src/views/FindHubView.vue',import.meta.url),'utf8');
+ const connection=readFileSync(new URL('../src/components/FindHubTraccarConnection.vue',import.meta.url),'utf8');
+ assert.match(view,/FindHubTraccarConnection/);
+ assert.match(view,/featureEnabled\('traccar',\s*false\)/);
+ assert.match(connection,/external/);
+ assert.ok(!existsSync(new URL('../src/views/TraccarView.vue',import.meta.url)));
+ assert.ok(!existsSync(new URL('../src/components/TraccarMap.vue',import.meta.url)));
 });
 test('linked Find Hub account retries transport, but AUTH_REQUIRED renews credentials in place',()=>{
  const source=readFileSync(new URL('../src/views/FindHubView.vue',import.meta.url),'utf8');

@@ -77,22 +77,14 @@ jobs:
               },
           }
           core_resources = ('api', 'docs', 'postgres', 'redis', 'rabbitmq', 'minio')
-          optional_resources = ('nats', 'zookeeper', 'kafka', 'mysql', 'mysql-volume-init', 'traccar', 'traccar-postgres', 'traccar-db-prepare', 'traccar-bootstrap', 'volume-init')
+          optional_resources = ('mysql', 'mysql-volume-init')
           infra_images = {
               'postgres': 'ghcr.io/wkarts/argws-connect-postgres:15',
               'redis': 'ghcr.io/wkarts/argws-connect-redis:latest',
               'rabbitmq': 'ghcr.io/wkarts/argws-connect-rabbitmq:management',
               'minio': 'ghcr.io/wkarts/argws-connect-minio:latest',
-              'nats': 'ghcr.io/wkarts/argws-connect-nats:2.10-alpine',
-              'zookeeper': 'ghcr.io/wkarts/argws-connect-zookeeper:7.5.0',
-              'kafka': 'ghcr.io/wkarts/argws-connect-kafka:7.5.0',
               'mysql': 'ghcr.io/wkarts/argws-connect-mysql:8.0',
               'mysql-volume-init': 'ghcr.io/wkarts/argws-connect-node:22-bookworm-slim',
-              'traccar': 'ghcr.io/wkarts/argws-connect-traccar:6.15.3-alpine',
-              'traccar-postgres': 'ghcr.io/wkarts/argws-connect-postgres:15',
-              'traccar-bootstrap': 'ghcr.io/wkarts/argws-connect-node:22-bookworm-slim',
-              'traccar-db-prepare': 'ghcr.io/wkarts/argws-connect-postgres:15',
-              'volume-init': 'ghcr.io/wkarts/argws-connect-node:22-bookworm-slim',
           }
 
           def env_values(path):
@@ -170,28 +162,8 @@ jobs:
                       assert mount.get('type') == 'bind', f'{stack}: {service_name} deve usar bind mount'
 
               api_service = full['services'][f'api-{suffix}']
-              for resource in ('traccar', 'traccar-db-prepare', 'traccar-bootstrap'):
-                  name = f'{resource}-{suffix}'
-                  cfg = full['services'][name]
-                  assert cfg.get('profiles') == ['traccar'], f'{stack}: {name} deve ser opcional'
-                  assert name not in api_service.get('depends_on', {}), f'{stack}: Traccar nao pode bloquear a API'
-                  assert not cfg.get('privileged') and not cfg.get('network_mode'), f'{stack}: Traccar deve usar somente a rede interna'
-
-              # Dedicated Traccar PostgreSQL remains available only for legacy
-              # stacks; new installations use an isolated logical database on
-              # the primary PostgreSQL server, with an ephemeral setup job.
-              legacy = full['services'][f'traccar-postgres-{suffix}']
-              assert legacy.get('profiles') == [env.get('TRACCAR_LEGACY_DB_PROFILE', 'traccar')], (
-                  f'{stack}: legacy Traccar database must have an explicit profile'
-              )
-              setup = full['services'][f'traccar-db-prepare-{suffix}']
-              assert setup.get('restart') == 'no', f'{stack}: DB setup must be one-shot'
-              assert setup.get('read_only') is True and not setup.get('volumes'), (
-                  f'{stack}: Traccar preparation may not mount database volumes'
-              )
-              assert full['services'][f'traccar-{suffix}']['depends_on'][f'traccar-db-prepare-{suffix}']['condition'] == 'service_completed_successfully', (
-                  f'{stack}: Traccar must await database provisioning'
-              )
+              for retired in ('nats','zookeeper','kafka','traccar','traccar-postgres','traccar-bootstrap','traccar-db-prepare','volume-init'):
+                  assert f'{retired}-{suffix}' not in full['services'], f'{stack}: serviço retirado reapareceu: {retired}'
 
               # Service toggles are defined exclusively by Compose and .env.
               # Neither the API nor auxiliary services need Docker Engine access.
@@ -221,22 +193,12 @@ jobs:
               speech_default = 'false'
               assert all(env.get(flag) == speech_default for flag in ('SPEECH_ENABLED', 'TRANSCRIPTION_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION')), f'{stack}: fala deve seguir o opt-in do canal'
               assert env.get('DICTATION_ENABLED') == speech_default, f'{stack}: ditado configuravel em todos os canais'
-              assert any(mount.get('target') == '/models' for mount in api_service.get('volumes', [])), f'{stack}: modelo deve estar montado na API'
+              assert not any(mount.get('target') == '/models' for mount in api_service.get('volumes', [])), f'{stack}: API não deve montar modelos offline'
               assert ('transcription' in env.get('COMPOSE_PROFILES', '').split(',')) is False, f'{stack}: fala exige opt-in explicito'
               assert 'SPEECH_WORKER_MODE' not in transcription_worker.get('environment', {}), f'{stack}: um pool para ambas modalidades'
               assert api_service['environment'].get('DICTATION_ENABLED') == speech_default, f'{stack}: flag ditado nao propagada'
               assert transcription_worker.get('memswap_limit') == transcription_worker.get('mem_limit'), f'{stack}: swap deve integrar o teto de memoria'
               assert not any(name.startswith('speech-dictation-worker-') for name in full['services']), f'{stack}: nao deve iniciar modelo duplicado para ditado'
-
-              volume_init = full['services'][f'volume-init-{suffix}']
-              assert volume_init.get('profiles') == ['kafka', 'extended'], f'{stack}: volume-init deve acompanhar Kafka'
-              assert volume_init.get('restart') == 'unless-stopped', f'{stack}: volume-init deve permanecer saudavel no Dockge'
-              assert volume_init.get('read_only') is True and not volume_init.get('privileged'), f'{stack}: volume-init deve ser limitado'
-              assert 'ALL' in volume_init.get('cap_drop', []), f'{stack}: volume-init deve remover capabilities por padrao'
-              assert set(volume_init.get('cap_add', [])) == {'CHOWN', 'FOWNER', 'DAC_OVERRIDE'}, f'{stack}: volume-init recebeu capabilities indevidas'
-              for resource in ('zookeeper', 'kafka'):
-                  dependency = full['services'][f'{resource}-{suffix}'].get('depends_on', {})
-                  assert dependency[f'volume-init-{suffix}']['condition'] == 'service_healthy', f'{stack}: {resource} deve aguardar volume-init'
 
               if stack in ('production', 'develop'):
                   agent_name = f'operations-{suffix}'
@@ -423,10 +385,7 @@ jobs:
             ghcr.io/wkarts/argws-connect-postgres:15 \
             ghcr.io/wkarts/argws-connect-redis:latest \
             ghcr.io/wkarts/argws-connect-rabbitmq:management \
-            ghcr.io/wkarts/argws-connect-minio:latest \
-            ghcr.io/wkarts/argws-connect-nats:2.10-alpine \
-            ghcr.io/wkarts/argws-connect-kafka:7.5.0 \
-            ghcr.io/wkarts/argws-connect-zookeeper:7.5.0; do
+            ghcr.io/wkarts/argws-connect-minio:latest; do
             echo "Checking $image"
             docker manifest inspect "$image" >/dev/null
           done

@@ -1,0 +1,47 @@
+name: Speech cloud transport smoke
+description: Verify the built cloud worker image with deterministic mocked transport and no external network.
+inputs:
+  image:
+    description: Immutable image digest or local built test image
+    required: true
+  upload_artifacts:
+    description: Require evidence artifact for publication
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Validate evidence policy
+      shell: bash
+      env:
+        SPEECH_EVIDENCE_UPLOAD_ARTIFACTS: ${{ inputs.upload_artifacts }}
+      run: node .github/scripts/preserve-speech-evidence.cjs policy
+    - name: Validate both cloud adapters in isolated image
+      shell: bash
+      env:
+        SPEECH_SMOKE_IMAGE: ${{ inputs.image }}
+      run: |
+        set -euo pipefail
+        docker run --rm --init --read-only --network none \
+          --cap-drop ALL --security-opt no-new-privileges \
+          --memory 1280m --memory-swap 1280m --cpus 1 --pids-limit 128 \
+          --entrypoint node "${SPEECH_SMOKE_IMAGE}" scripts/cloud-smoke.cjs \
+          | tee "${RUNNER_TEMP}/speech-cloud-smoke-${RUNNER_ARCH}.json"
+    - name: Verify and record evidence in log and summary
+      shell: bash
+      env:
+        SPEECH_SMOKE_IMAGE: ${{ inputs.image }}
+        SPEECH_EVIDENCE_UPLOAD_ARTIFACTS: ${{ inputs.upload_artifacts }}
+        SPEECH_EVIDENCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: |
+        set -euo pipefail
+        export SPEECH_EVIDENCE_IMAGE_ID
+        SPEECH_EVIDENCE_IMAGE_ID=$(docker image inspect --format '{{.Id}}' "${SPEECH_SMOKE_IMAGE}")
+        node .github/scripts/preserve-speech-evidence.cjs cloud
+    - name: Preserve mock transport evidence
+      if: inputs.upload_artifacts == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: speech-cloud-smoke-${{ github.job }}-${{ runner.arch }}
+        path: ${{ runner.temp }}/speech-cloud-smoke-${{ runner.arch }}.json
+        retention-days: 7
+        if-no-files-found: error

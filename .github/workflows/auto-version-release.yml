@@ -266,7 +266,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=release-${{ matrix.component }}-${{ matrix.arch }}
       - name: Validate native speech before publishing a channel tag
         if: matrix.component == 'transcription-service'
-        uses: ./.github/actions/speech-native-smoke
+        uses: ./.github/actions/speech-cloud-smoke
         with:
           image: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}@${{ steps.build.outputs.digest }}
 

@@ -151,7 +151,7 @@ export const findHubTraccarConnectionSchema: JSONSchema7 = {
   required: ['mode'],
   additionalProperties: false,
   properties: {
-    mode: { type: 'string', enum: ['disabled', 'internal', 'external'] },
+    mode: { type: 'string', enum: ['disabled', 'external'] },
     url: { type: 'string', maxLength: 2048 },
     receiverUrl: { type: 'string', maxLength: 2048 },
     token: { type: 'string', maxLength: 8192 },

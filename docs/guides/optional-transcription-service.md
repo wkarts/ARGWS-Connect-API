@@ -1,107 +1,18 @@
 # Serviço único e opcional de transcrição
 
-## Estado e escopo
+## Escopo
 
-As bases Compose agora contêm apenas `transcription-service` (com o sufixo da
-instalação, quando existente). Os executores `transcription-worker` e
-`speech-dictation-worker` foram retirados das bases, dos exemplos de ambiente e
-dos caminhos de construção/publicação. Não há overlay a aplicar para substituí-los.
-O diretório anterior e seus executáveis foram removidos. O único entrypoint é
-`transcription-service/src/service.js`; o coordenador durável reutilizado preserva
-cancelamento, admissão, leases, checkpoints, recuperação e isolamento por instância.
+O serviço transcription-service é único e opcional; conserva os contratos de transcrição assíncrona, ditado, autorização de instância, filas RabbitMQ, fontes privadas e checkpoints. Não intercepta envio/recebimento de áudio/voz/vídeo ou chamadas.
 
-A implementação é CPU-only com whisper.cpp persistente. Transformers, ONNX Runtime,
-CUDA e a execução separada de ditado não fazem parte da imagem deste serviço.
-Isso não remove dependências usadas por outros recursos da API.
+## Implantação
 
-**Integração opcional, não interceptação:** enviar/receber áudio ou PTT, vídeo,
-chamadas, Baileys, Zapo, Meta-compatible e REST não exige uma transcrição.
-O serviço não é um `depends_on` de nenhum outro serviço. O perfil `transcription`
-e as quatro flags de fala ficam desligados em todos os exemplos, inclusive develop
-e Fersoft. A ativação não autoriza transcrição automática de mensagens.
+Disponível nos 11 layouts Compose da aplicação. Use perfil `transcription` explicitamente e configure as flags `SPEECH_ENABLED`, `TRANSCRIPTION_ENABLED`, `DICTATION_ENABLED` e `MANAGER_FEATURE_TRANSCRIPTION` conforme necessário. PostgreSQL e demais serviços principais não dependem da transcrição.
 
-As rotas, envelopes de resposta, identificadores, autenticação, estados dos jobs,
-eventos e webhooks existentes são conservados. Um pedido que retorna `202` com job
-continua assíncrono. `workerId` e campos históricos de health continuam nos contratos
-internos/persistidos por compatibilidade; não significam containers legados ativos.
+Provedor cloud (escolha um):
+- OpenAI: SPEECH_PROVIDER=openai, SPEECH_MODEL=whisper-1, SPEECH_OPENAI_API_KEY.
+- Google Cloud: SPEECH_PROVIDER=google, SPEECH_MODEL=latest_long, SPEECH_GOOGLE_SERVICE_ACCOUNT_JSON ou SPEECH_GOOGLE_SERVICE_ACCOUNT_FILE; SPEECH_GOOGLE_LANGUAGE=pt-BR.
 
-## Matrizes de implantação
-
-Atualizados: raiz, desenvolvimento Docker, production, develop, canonical,
-CloudPanel, Dockge, homologation, Fersoft/develop e Fersoft/production. Os deploys
-somente de documentação não ganham ASR. Os geradores Fersoft e deployers acompanham
-a nova configuração. Nenhum arquivo `.env` de VPS, banco ou volume instalado é editado
-pela PR. Nenhuma imagem é publicada a partir da PR.
-
-## Configuração e recursos
-
-| Variável | Padrão | Significado |
-|---|---|---|
-| `TRANSCRIPTION_SERVICE_IMAGE` | Canal/tag da instalação | Imagem única, `ghcr.io/wkarts/connect-transcription-service` |
-| `SPEECH_SERVICE_MEMORY` | `1280m` | Teto total, incluindo coordenador, engine e tmpfs; não consumo medido |
-| `SPEECH_SERVICE_CPUS` | `1.00` | Cota de CPU do container |
-| `SPEECH_SERVICE_TMPFS_SIZE` | `128m` | Temporários limitados, sem gravação persistente do PCM |
-| `SPEECH_INFERENCE_THREADS` | `1` | Threads de inferência |
-| `SPEECH_MODEL_IDLE_TTL_SECONDS` | `300` | Descarregamento do modelo ocioso |
-| `SPEECH_MODEL_KEEP_WARM` | `false` | Manter residente: reduz partida fria, mas retém RAM |
-| `SPEECH_PREWARM` | `false` | Aquecer explicitamente antes do primeiro pedido |
-| `SPEECH_PCM_FAST_PATH` | `true` | Leitura direta de WAV canônico |
-| `SPEECH_SKIP_DIGITAL_SILENCE` | `true` | Não inferir silêncio digital exato |
-| `SPEECH_MODEL_AUTO_PROVISION` | `false` | Não baixar modelo automaticamente |
-
-Não existem mais seletores/replicadores de workers. `SPEECH_WORKER_MODE`,
-`SPEECH_WORKER_CONCURRENCY`, `TRANSCRIPTION_WORKER_CONCURRENCY`,
-`SPEECH_TRANSCRIPTION_REPLICAS`, `SPEECH_DICTATION_REPLICAS`,
-`ARGWS_CONNECT_TRANSCRIPTION_WORKER_IMAGE` e os antigos limites `*_WORKER_*`
-saem dos exemplos. Os deployers descartam esses valores ao gerar um ambiente.
-Os limites foram reunidos nas três variáveis de serviço acima. Não reutilize um
-seletor antigo de modelo Transformers sem uma migração explícita.
-
-A inferência é serializada. As duas filas e múltiplas instâncias compartilham essa
-capacidade; concorrência de requisições não significa inferência simultânea ilimitada.
-O agendador conserva prioridade de ditado sem abandonar transcrições. Um container
-por stack não equivale a um container por VPS: develop e production independentes
-precisam de orçamento conjunto; o cgroup pai opcional permanece disponível.
-
-## Ativação sem perder configurações
-
-Preserve o `.env` instalado. Acrescente `transcription` aos seus `COMPOSE_PROFILES`
-existentes sem substituir os demais. Ative explicitamente os recursos desejados:
-
-```dotenv
-SPEECH_ENABLED=true
-TRANSCRIPTION_ENABLED=true
-DICTATION_ENABLED=true
-MANAGER_FEATURE_TRANSCRIPTION=true
-SPEECH_ENGINE=whisper.cpp
-SPEECH_PROVIDER=local
-SPEECH_MODEL=whisper-base-q5_1
-SPEECH_MODEL_PATH=/models/whisper.cpp/base-q5_1
-SPEECH_DTYPE=q5_1
-TRANSCRIPTION_LOCAL_MODEL=whisper-base-q5_1
-TRANSCRIPTION_LOCAL_DTYPE=q5_1
-SPEECH_WHISPER_MODEL_FILE=/models/whisper.cpp/base-q5_1/ggml-base-q5_1.bin
-SPEECH_WHISPER_MODEL_SHA256=422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898
-```
-
-Baixe/verifique o modelo pela administração existente ou prepare-o em uma máquina
-conectada com o código-fonte:
-
-```sh
-node scripts/speech-model-provision.cjs whisper-base-q5_1 ./models
-```
-
-Para um host isolado, transfira o diretório completo verificado, incluindo o manifesto,
-para o volume de modelos da instalação. O serviço monta os modelos como somente leitura.
-Instalação/build/provisionamento podem necessitar internet; a inferência não chama
-Hugging Face, OpenAI ou outro fornecedor. Broker, storage e API internos continuam
-necessários para os contratos de jobs já existentes. Não há LLM, GPU ou API externa
-obrigatórios. Isso não significa ausência de bibliotecas ou de um modelo ASR local.
-
-O perfil nativo `whisper-small-q5_1` permanece uma opção: atualize conjuntamente
-modelo, diretório, arquivo, checksum do catálogo e orçamento (referência de 2048 MiB).
-Não há seleção automática de um modelo diferente. A qualidade de base versus small,
-e de quantização versus o motor anterior, precisa de corpus PT-BR real.
+A chave deve ser fornecida somente por segredo da instalação, nunca por URL, código ou logs. A seleção é explícita, não há fallback nem modelo offline. A transcrição transmite áudio ao provedor escolhido e pode gerar custo. Ative apenas após confirmar a política de tratamento de dados e a autorização dos usuários.
 
 ## Normalização sem modificar mídia
 
@@ -146,7 +57,7 @@ O teste nativo usa amostra de referência em inglês: não certifica qualidade P
 
 Uma transcrição offline necessariamente executa cálculos e ocupa memória. Whisper,
 Vosk e sherpa-onnx usam modelos de reconhecimento; retirar APIs externas de IA não
-elimina o modelo local. Não há promessa de zero hardware, latência zero ou qualidade
+elimina o provedor cloud. Não há promessa de zero hardware, latência zero ou qualidade
 igual/superior sem medição. Vosk oferece streaming e modelos compactos, mas precisa
 comparação em português; sherpa-onnx depende de um modelo adequado e do runtime ONNX.
 O runtime nativo atual foi mantido para não introduzir outro motor sem homologação.

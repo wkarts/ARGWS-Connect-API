@@ -326,7 +326,7 @@ onBeforeUnmount(stopWatch)
           <span><AppIcon name="automation" :size="21"/></span><div><strong>Automações e IA</strong><small>n8n, Typebot, Dify, Flowise, OpenAI, ConnectAI e ConnectBot.</small></div><AppIcon name="arrow" :size="16"/>
         </button>
         <button class="shortcut-card" @click="router.push(`/instancias/${encodeURIComponent(id)}/configuracao`)">
-          <span><AppIcon name="settings" :size="21"/></span><div><strong>Conexões e eventos</strong><small>Webhooks, WebSocket, RabbitMQ, NATS, SQS, Kafka, Pusher, Chatwoot e Proxy.</small></div><AppIcon name="arrow" :size="16"/>
+          <span><AppIcon name="settings" :size="21"/></span><div><strong>Conexões e eventos</strong><small>Webhooks, WebSocket, RabbitMQ, SQS, Pusher, Chatwoot e Proxy.</small></div><AppIcon name="arrow" :size="16"/>
         </button>
       </div>
 

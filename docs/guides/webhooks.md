@@ -48,3 +48,7 @@ URLs ativas devem usar HTTP ou HTTPS. Até dez destinos adicionais são aceitos.
 ## Evidência do incidente em 05/10/2026
 
 No diagnóstico fornecido, o mesmo destino recebeu `MESSAGES_UPSERT` com HTTP 200 quando a URL terminava em `/messages-upsert` às 19:37 UTC. Houve `POST /webhook/set` às 19:41 UTC. A partir de 19:42 UTC, a URL base sem o sufixo retornou 73 respostas 404 e uma 500 no período exportado. O log Laravel registra as duas mensagens recebidas às 16:37 e 16:38 no horário do servidor, coerentes com as duas entregas 200. A conexão voltou ao estado `open` após um restart, mas os 404 continuaram. A falha observada era a rota de entrega, não a sessão WhatsApp. Antes desta correção, o Manager ignorava `webhookByEvents` ao carregar e enviava `byEvents: false` ao salvar, mesmo que a opção estivesse ativa.
+
+## Seleção de números por destino
+
+O principal e cada destino adicional aceitam phoneNumbers. Consulte [filtro de números](webhook-phone-filters.md) para limites, normalização e preservação do comportamento legado. O filtro é aplicado antes do envio e dos logs.

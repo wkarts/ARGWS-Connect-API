@@ -59,7 +59,6 @@ import { ProxyService } from './services/proxy.service';
 import { SettingsService } from './services/settings.service';
 import { StatusBroadcastRetentionService } from './services/status-broadcast-retention.service';
 import { TemplateService } from './services/template.service';
-import { TraccarManagerService } from './services/traccar-manager.service';
 import { TranscriptionService } from './services/transcription.service';
 import { VideoMediaService } from './services/video-media.service';
 import { VoiceMediaService } from './services/voice-media.service';
@@ -84,7 +83,6 @@ export const statusBroadcastRetentionService = new StatusBroadcastRetentionServi
 export const managerEmbeddingService = new ManagerEmbeddingService(prismaRepository);
 export const managerStorageService = new ManagerStorageService(prismaRepository);
 export const transcriptionService = new TranscriptionService(prismaRepository);
-export const traccarManagerService = new TraccarManagerService();
 export const localTemplateService = new LocalTemplateService(prismaRepository);
 export const metaCloudIdentityResolver = new MetaCloudIdentityResolver(prismaRepository);
 export const metaCloudAuthService = new MetaCloudAuthService();

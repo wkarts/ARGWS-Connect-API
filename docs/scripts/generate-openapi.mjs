@@ -65,7 +65,7 @@ function tagFromPath(apiPath, sourceFile) {
   const map = {
     instance: 'Instances', message: 'Messages', chat: 'Chats & Contacts', group: 'Groups', business: 'Business',
     call: 'Calls', localTemplate: 'Local Templates', template: 'Templates', settings: 'Settings', proxy: 'Proxy', label: 'Labels', webhook: 'Webhooks',
-    websocket: 'WebSocket', rabbitmq: 'RabbitMQ', nats: 'NATS', pusher: 'Pusher', sqs: 'SQS', kafka: 'Kafka',
+    websocket: 'WebSocket', rabbitmq: 'RabbitMQ', pusher: 'Pusher', sqs: 'SQS',
     s3: 'Storage', storage: 'Storage', minio: 'Storage', chatbot: 'Chatbots', typebot: 'Chatbots', openai: 'Chatbots',
     dify: 'Chatbots', flowise: 'Chatbots', n8n: 'Chatbots', evoai: 'Chatbots', connectai: 'Chatbots',
     compat: 'Meta Compatible Admin', diagnostics: 'Diagnostics', 'manager-api': 'Manager',
@@ -204,7 +204,7 @@ const requestOverrides = {
   },
   'POST /webhook/set/{instanceName}': {
     summary: 'Configurar webhook principal e destinos adicionais',
-    description: 'Até dez destinos adicionais independentes. Se additionalTargets for omitido, a lista atual permanece; envie [] para removê-la. Requisições HTTP 404 do receptor não são repetidas. Consulte docs/guides/webhooks.md.',
+    description: 'Até dez destinos adicionais independentes. Cada destino aceita phoneNumbers (lista vazia sem filtro). Se additionalTargets for omitido, a lista atual permanece; envie [] para removê-la. Requisições HTTP 404 do receptor não são repetidas. Consulte docs/guides/webhooks.md.',
     requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/WebhookSettingsRequest' } } } },
     responses: { '201': { description: 'Configuração salva.', content: { 'application/json': { schema: { $ref: '#/components/schemas/WebhookStoredConfig' } } } } },
   },
@@ -262,7 +262,7 @@ const requestOverrides = {
             properties: {
               audio: { type: 'string', format: 'binary' },
               language: { type: 'string', example: 'pt' },
-              model: { type: 'string', example: 'Xenova/whisper-small' },
+              model: { type: 'string', example: 'whisper-1' },
             },
           },
         },
@@ -317,7 +317,7 @@ const requestOverrides = {
             properties: {
               messageId: { type: 'string', minLength: 1 },
               language: { type: 'string', example: 'pt' },
-              model: { type: 'string', example: 'Xenova/whisper-small' },
+              model: { type: 'string', example: 'whisper-1' },
             },
           },
         },
@@ -684,7 +684,7 @@ function nativeSpec(routes, version) {
       { name: 'Business', description: 'Recursos business suportados pelo provider.' }, { name: 'Calls', description: 'Recursos de chamadas.' }, { name: 'Templates', description: 'Templates oficiais quando suportados.' }, { name: 'Local Templates', description: 'Modelos locais persistidos por instância ZAPO/Baileys; não são aprovação Meta.' },
       { name: 'Settings', description: 'Configurações por instância.' }, { name: 'Proxy', description: 'Proxy por instância.' }, { name: 'Labels', description: 'Labels e associações.' },
       { name: 'Webhooks', description: 'Configuração e recebimento de webhooks.' }, { name: 'WebSocket', description: 'Eventos via WebSocket.' }, { name: 'RabbitMQ', description: 'Eventos via RabbitMQ.' },
-      { name: 'NATS', description: 'NATS opcional.' }, { name: 'Pusher', description: 'Pusher opcional.' }, { name: 'SQS', description: 'AWS SQS opcional.' }, { name: 'Kafka', description: 'Kafka opcional.' },
+      { name: 'Pusher', description: 'Pusher opcional.' }, { name: 'SQS', description: 'AWS SQS opcional.' },
       { name: 'Storage', description: 'Mídia e armazenamento S3/MinIO.' }, { name: 'Chatbots', description: 'Integrações de chatbot/automação.' }, { name: 'Channels', description: 'Rotas específicas de canais/providers.' },
       { name: 'Meta Compatible Admin', description: 'Identidade e configuração opcional de webhook da fachada Meta Compatible.' },
       { name: 'Diagnostics', description: 'Diagnóstico técnico nativo, histórico e download privado sem conversas. Exige exclusivamente a chave global de administração.' },
@@ -702,6 +702,7 @@ function nativeSpec(routes, version) {
             headers: { type: 'object', additionalProperties: { type: 'string' } },
             byEvents: { type: 'boolean', description: 'Acrescenta /messages-upsert, /connection-update etc. à URL.' },
             events: { type: 'array', items: { type: 'string' }, description: 'Lista vazia significa todos os eventos.' },
+            phoneNumbers: { type: 'array', maxItems: 100, items: { type: 'string' }, description: 'Telefones internacionais por destino. Vazio mantém comportamento legado.' },
           },
         },
         WebhookSettingsRequest: {
@@ -711,6 +712,7 @@ function nativeSpec(routes, version) {
               headers: { type: 'object', additionalProperties: { type: 'string' } },
               byEvents: { type: 'boolean' }, base64: { type: 'boolean', description: 'Enriquecimento de mídia comum a todos os destinos da instância.' },
               events: { type: 'array', items: { type: 'string' } },
+              phoneNumbers: { type: 'array', maxItems: 100, items: { type: 'string' }, description: 'Telefones internacionais por destino. Vazio mantém comportamento legado.' },
               additionalTargets: { type: 'array', maxItems: 10, items: { $ref: '#/components/schemas/WebhookAdditionalTarget' } },
             } },
           },
@@ -721,6 +723,7 @@ function nativeSpec(routes, version) {
             headers: { type: 'object', additionalProperties: true },
             webhookByEvents: { type: 'boolean' }, webhookBase64: { type: 'boolean' },
             events: { type: 'array', items: { type: 'string' } },
+            phoneNumbers: { type: 'array', maxItems: 100, items: { type: 'string' }, description: 'Telefones internacionais por destino. Vazio mantém comportamento legado.' },
             additionalTargets: { type: 'array', items: { $ref: '#/components/schemas/WebhookAdditionalTarget' } },
           },
         },
@@ -1013,7 +1016,7 @@ function asyncSpec(version) {
       version,
       description: [
         '![Connect|API Events](openapi/branding/docs/connect-api-events-light.png)', '',
-        'Eventos do Connect|API publicáveis por Webhook, WebSocket, RabbitMQ, NATS, SQS, Pusher ou Kafka conforme configuração e suporte.',
+        'Eventos do Connect|API publicáveis por Webhook, WebSocket, RabbitMQ, SQS ou Pusher conforme configuração e suporte.',
       ].join('\n'),
     },
     channels,

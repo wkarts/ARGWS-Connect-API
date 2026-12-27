@@ -129,7 +129,8 @@ test('error-report HTTP failure is caught, with bounded timeout, and broker init
   const main = fs.readFileSync(path.join(root, 'src/main.ts'), 'utf8');
   const eventManager = fs.readFileSync(path.join(root, 'src/api/integrations/event/event.manager.ts'), 'utf8');
   assert.match(main, /httpService\.post\('', errorData, \{ timeout: 10_000 \}\)\.catch\(/);
-  for (const service of ['rabbitmq', 'nats', 'pusher', 'kafka']) {
+  for (const service of ['rabbitmq','pusher']) {
     assert.ok(eventManager.includes('void this.' + service + '.init().catch'));
   }
+  assert.doesNotMatch(eventManager,/this\.(?:nats|kafka)\./);
 });

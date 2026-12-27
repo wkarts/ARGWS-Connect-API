@@ -82,20 +82,12 @@
       "description": "Eventos via RabbitMQ."
     },
     {
-      "name": "NATS",
-      "description": "NATS opcional."
-    },
-    {
       "name": "Pusher",
       "description": "Pusher opcional."
     },
     {
       "name": "SQS",
       "description": "AWS SQS opcional."
-    },
-    {
-      "name": "Kafka",
-      "description": "Kafka opcional."
     },
     {
       "name": "Storage",
@@ -9478,9 +9470,9 @@
         "tags": [
           "Google Find Hub"
         ],
-        "summary": "Configurar Traccar interno ou externo",
+        "summary": "Configurar Traccar externo",
         "operationId": "put_findhub_traccar_configuration_instancename",
-        "description": "No modo interno a API resolve URL e credenciais da instalação. Externo exige origens HTTPS previamente autorizadas pelo administrador e token protegido. Valida sessão oficial antes de salvar; alteração de destino invalida somente vínculos locais de forma transacional, preservando dispositivos e históricos remotos. Desabilitar não afeta o canal Google.",
+        "description": "O servidor externo exige origens HTTPS previamente autorizadas pelo administrador e token protegido. Valida sessão oficial antes de salvar; alteração de destino invalida somente vínculos locais de forma transacional, preservando dispositivos e históricos remotos. Desabilitar não afeta o canal Google.",
         "parameters": [
           {
             "name": "instanceName",
@@ -9500,7 +9492,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Configurar Traccar interno ou externo",
+            "description": "Configurar Traccar externo",
             "content": {
               "application/json": {
                 "schema": {
@@ -9538,7 +9530,10 @@
                 "$ref": "#/components/schemas/FindHubTraccarConnectionRequest"
               },
               "example": {
-                "mode": "internal",
+                "mode": "external",
+                "url": "https://traccar.example.invalid",
+                "receiverUrl": "https://receiver.example.invalid",
+                "token": "<token>",
                 "timeoutMs": 10000
               }
             }
@@ -12421,135 +12416,6 @@
         }
       }
     },
-    "/kafka/find/{instanceName}": {
-      "get": {
-        "tags": [
-          "Kafka"
-        ],
-        "summary": "Find",
-        "operationId": "get_kafka_find_instancename",
-        "description": "Endpoint descoberto do código em `src/api/integrations/event/kafka/kafka.router.ts`.",
-        "parameters": [
-          {
-            "name": "instanceName",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            },
-            "description": "Nome exato da instância Connect|API. Preenchimento obrigatório antes de executar a requisição."
-          }
-        ],
-        "security": [
-          {
-            "apiKey": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Operação concluída com sucesso.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "Operação concluída com sucesso.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        },
-        "x-source-file": "src/api/integrations/event/kafka/kafka.router.ts"
-      }
-    },
-    "/kafka/set/{instanceName}": {
-      "post": {
-        "tags": [
-          "Kafka"
-        ],
-        "summary": "Set",
-        "operationId": "post_kafka_set_instancename",
-        "description": "Endpoint descoberto do código em `src/api/integrations/event/kafka/kafka.router.ts`.",
-        "parameters": [
-          {
-            "name": "instanceName",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            },
-            "description": "Nome exato da instância Connect|API. Preenchimento obrigatório antes de executar a requisição."
-          }
-        ],
-        "security": [
-          {
-            "apiKey": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Operação aceita/criada com sucesso.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "Operação aceita/criada com sucesso.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        },
-        "x-source-file": "src/api/integrations/event/kafka/kafka.router.ts",
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            }
-          }
-        }
-      }
-    },
     "/label/findLabels/{instanceName}": {
       "get": {
         "tags": [
@@ -13395,100 +13261,6 @@
             }
           }
         }
-      }
-    },
-    "/manager-api/v1/traccar/overview": {
-      "get": {
-        "tags": [
-          "Manager"
-        ],
-        "summary": "Overview",
-        "operationId": "get_manager_api_v1_traccar_overview",
-        "description": "Endpoint descoberto do código em `src/api/routes/manager-traccar.router.ts`.",
-        "security": [
-          {
-            "apiKey": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Operação concluída com sucesso.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "Operação concluída com sucesso.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        },
-        "x-source-file": "src/api/routes/manager-traccar.router.ts"
-      }
-    },
-    "/manager-api/v1/traccar/status": {
-      "get": {
-        "tags": [
-          "Manager"
-        ],
-        "summary": "Status",
-        "operationId": "get_manager_api_v1_traccar_status",
-        "description": "Endpoint descoberto do código em `src/api/routes/manager-traccar.router.ts`.",
-        "security": [
-          {
-            "apiKey": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Operação concluída com sucesso.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "Operação concluída com sucesso.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        },
-        "x-source-file": "src/api/routes/manager-traccar.router.ts"
       }
     },
     "/message/sendButtons/{instanceName}": {
@@ -15201,135 +14973,6 @@
           }
         },
         "x-source-file": "src/api/integrations/chatbot/n8n/routes/n8n.router.ts",
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            }
-          }
-        }
-      }
-    },
-    "/nats/find/{instanceName}": {
-      "get": {
-        "tags": [
-          "NATS"
-        ],
-        "summary": "Find",
-        "operationId": "get_nats_find_instancename",
-        "description": "Endpoint descoberto do código em `src/api/integrations/event/nats/nats.router.ts`.",
-        "parameters": [
-          {
-            "name": "instanceName",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            },
-            "description": "Nome exato da instância Connect|API. Preenchimento obrigatório antes de executar a requisição."
-          }
-        ],
-        "security": [
-          {
-            "apiKey": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Operação concluída com sucesso.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "Operação concluída com sucesso.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        },
-        "x-source-file": "src/api/integrations/event/nats/nats.router.ts"
-      }
-    },
-    "/nats/set/{instanceName}": {
-      "post": {
-        "tags": [
-          "NATS"
-        ],
-        "summary": "Set",
-        "operationId": "post_nats_set_instancename",
-        "description": "Endpoint descoberto do código em `src/api/integrations/event/nats/nats.router.ts`.",
-        "parameters": [
-          {
-            "name": "instanceName",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            },
-            "description": "Nome exato da instância Connect|API. Preenchimento obrigatório antes de executar a requisição."
-          }
-        ],
-        "security": [
-          {
-            "apiKey": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Operação aceita/criada com sucesso.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "Operação aceita/criada com sucesso.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        },
-        "x-source-file": "src/api/integrations/event/nats/nats.router.ts",
         "requestBody": {
           "required": false,
           "content": {
@@ -18723,7 +18366,7 @@
                   "model": {
                     "type": "string",
                     "description": "Deve corresponder ao modelo configurado; não seleciona fallback.",
-                    "example": "whisper-base-q5_1"
+                    "example": "whisper-1"
                   },
                   "instanceId": {
                     "type": "string",
@@ -18921,7 +18564,7 @@
         ],
         "summary": "Consultar saúde do pool de fala",
         "operationId": "get_v1_speech_health",
-        "description": "Distingue supervisor, broker, arquivos verificados, prontidão do motor, capacidade e última inferência real. Pool frio pode aceitar trabalho para carregar o modelo. Exige chave administrativa global.",
+        "description": "Distingue supervisor, broker, configuração do provedor verificada, prontidão do motor, capacidade e última inferência real. Pool frio pode aceitar trabalho para preparar o cliente cloud. Exige chave administrativa global.",
         "security": [
           {
             "apiKey": []
@@ -19121,7 +18764,7 @@
                   "model": {
                     "type": "string",
                     "description": "Deve corresponder ao modelo configurado; não seleciona fallback.",
-                    "example": "whisper-base-q5_1"
+                    "example": "whisper-1"
                   },
                   "instanceId": {
                     "type": "string",
@@ -19339,7 +18982,7 @@
         ],
         "summary": "Consultar saúde do pool de fala",
         "operationId": "get_v1_speech_instances_instancename_health",
-        "description": "Distingue supervisor, broker, arquivos verificados, prontidão do motor, capacidade e última inferência real. Pool frio pode aceitar trabalho para carregar o modelo. A chave deve autorizar a instância da rota; operações de modelo exigem chave administrativa.",
+        "description": "Distingue supervisor, broker, configuração do provedor verificada, prontidão do motor, capacidade e última inferência real. Pool frio pode aceitar trabalho para preparar o cliente cloud. A chave deve autorizar a instância da rota; operações de modelo exigem chave administrativa.",
         "parameters": [
           {
             "name": "instanceName",
@@ -19617,9 +19260,9 @@
         "tags": [
           "Speech"
         ],
-        "summary": "Provisionar ou reparar modelo local",
+        "summary": "Download offline descontinuado",
         "operationId": "post_v1_speech_instances_instancename_models_modelid_download",
-        "description": "Administrativo. Baixa somente o modelo configurado, em revisão fixada. SHA-256 e transferência rodam em processo supervisionado. force=true refaz os arquivos. Download no startup só com SPEECH_MODEL_AUTO_PROVISION=true. Identificador com barra deve ser codificado no segmento da URL. A chave deve autorizar a instância da rota; operações de modelo exigem chave administrativa.",
+        "description": "Endpoint legado administrativo. Retorna conflito: configure OpenAI ou Google Cloud; não baixa arquivos nem chama provedores. A chave deve autorizar a instância da rota; operações de modelo exigem chave administrativa.",
         "parameters": [
           {
             "name": "instanceName",
@@ -19720,7 +19363,7 @@
         ],
         "summary": "Verificar prontidão real de fala",
         "operationId": "get_v1_speech_instances_instancename_ready",
-        "description": "Exige modelo/revisão compatíveis, heartbeat recente e reconhecimento inicial concluído. Consumidor registrado não basta. all exige todos os modos habilitados; um pool frio retorna 503 até atender o primeiro trabalho. A chave deve autorizar a instância da rota; operações de modelo exigem chave administrativa.",
+        "description": "Exige modelo/revisão compatíveis, heartbeat recente e último reconhecimento autorizado concluído. Consumidor registrado não basta. all exige todos os modos habilitados; um pool frio retorna 503 até atender o primeiro trabalho. A chave deve autorizar a instância da rota; operações de modelo exigem chave administrativa.",
         "parameters": [
           {
             "name": "instanceName",
@@ -20019,7 +19662,7 @@
                   "model": {
                     "type": "string",
                     "description": "Deve corresponder ao modelo configurado; não seleciona fallback.",
-                    "example": "whisper-base-q5_1"
+                    "example": "whisper-1"
                   },
                   "instanceId": {
                     "type": "string",
@@ -20049,7 +19692,7 @@
                   "model": {
                     "type": "string",
                     "description": "Deve corresponder ao modelo configurado; não seleciona fallback.",
-                    "example": "whisper-base-q5_1"
+                    "example": "whisper-1"
                   },
                   "language": {
                     "type": "string",
@@ -20573,7 +20216,7 @@
                   "model": {
                     "type": "string",
                     "description": "Deve corresponder ao modelo configurado; não seleciona fallback.",
-                    "example": "whisper-base-q5_1"
+                    "example": "whisper-1"
                   },
                   "instanceId": {
                     "type": "string",
@@ -20762,9 +20405,9 @@
         "tags": [
           "Speech"
         ],
-        "summary": "Provisionar ou reparar modelo local",
+        "summary": "Download offline descontinuado",
         "operationId": "post_v1_speech_models_modelid_download",
-        "description": "Administrativo. Baixa somente o modelo configurado, em revisão fixada. SHA-256 e transferência rodam em processo supervisionado. force=true refaz os arquivos. Download no startup só com SPEECH_MODEL_AUTO_PROVISION=true. Identificador com barra deve ser codificado no segmento da URL. Exige chave administrativa global.",
+        "description": "Endpoint legado administrativo. Retorna conflito: configure OpenAI ou Google Cloud; não baixa arquivos nem chama provedores. Exige chave administrativa global.",
         "parameters": [
           {
             "name": "modelId",
@@ -20855,7 +20498,7 @@
         ],
         "summary": "Verificar prontidão real de fala",
         "operationId": "get_v1_speech_ready",
-        "description": "Exige modelo/revisão compatíveis, heartbeat recente e reconhecimento inicial concluído. Consumidor registrado não basta. all exige todos os modos habilitados; um pool frio retorna 503 até atender o primeiro trabalho. Exige chave administrativa global.",
+        "description": "Exige modelo/revisão compatíveis, heartbeat recente e último reconhecimento autorizado concluído. Consumidor registrado não basta. all exige todos os modos habilitados; um pool frio retorna 503 até atender o primeiro trabalho. Exige chave administrativa global.",
         "parameters": [
           {
             "name": "mode",
@@ -21124,7 +20767,7 @@
                   "model": {
                     "type": "string",
                     "description": "Deve corresponder ao modelo configurado; não seleciona fallback.",
-                    "example": "whisper-base-q5_1"
+                    "example": "whisper-1"
                   },
                   "instanceId": {
                     "type": "string",
@@ -21154,7 +20797,7 @@
                   "model": {
                     "type": "string",
                     "description": "Deve corresponder ao modelo configurado; não seleciona fallback.",
-                    "example": "whisper-base-q5_1"
+                    "example": "whisper-1"
                   },
                   "language": {
                     "type": "string",
@@ -21628,7 +21271,7 @@
                   "model": {
                     "type": "string",
                     "description": "Deve corresponder ao modelo configurado; não seleciona fallback.",
-                    "example": "whisper-base-q5_1"
+                    "example": "whisper-1"
                   },
                   "instanceId": {
                     "type": "string",
@@ -21731,7 +21374,7 @@
                   },
                   "model": {
                     "type": "string",
-                    "example": "Xenova/whisper-small"
+                    "example": "whisper-1"
                   }
                 }
               }
@@ -22119,7 +21762,7 @@
         ],
         "summary": "Consultar saúde do pool de fala",
         "operationId": "get_v1_transcriptions_health",
-        "description": "Distingue supervisor, broker, arquivos verificados, prontidão do motor, capacidade e última inferência real. Pool frio pode aceitar trabalho para carregar o modelo. Exige chave administrativa global.",
+        "description": "Distingue supervisor, broker, configuração do provedor verificada, prontidão do motor, capacidade e última inferência real. Pool frio pode aceitar trabalho para preparar o cliente cloud. Exige chave administrativa global.",
         "security": [
           {
             "apiKey": []
@@ -22293,7 +21936,7 @@
                   "model": {
                     "type": "string",
                     "description": "Deve corresponder ao modelo configurado; não seleciona fallback.",
-                    "example": "whisper-base-q5_1"
+                    "example": "whisper-1"
                   },
                   "instanceId": {
                     "type": "string",
@@ -22507,7 +22150,7 @@
         ],
         "summary": "Configurar webhook principal e destinos adicionais",
         "operationId": "post_webhook_set_instancename",
-        "description": "Até dez destinos adicionais independentes. Se additionalTargets for omitido, a lista atual permanece; envie [] para removê-la. Requisições HTTP 404 do receptor não são repetidas. Consulte docs/guides/webhooks.md.",
+        "description": "Até dez destinos adicionais independentes. Cada destino aceita phoneNumbers (lista vazia sem filtro). Se additionalTargets for omitido, a lista atual permanece; envie [] para removê-la. Requisições HTTP 404 do receptor não são repetidas. Consulte docs/guides/webhooks.md.",
         "parameters": [
           {
             "name": "instanceName",
@@ -22725,6 +22368,14 @@
               "type": "string"
             },
             "description": "Lista vazia significa todos os eventos."
+          },
+          "phoneNumbers": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            },
+            "description": "Telefones internacionais por destino. Vazio mantém comportamento legado."
           }
         }
       },
@@ -22767,6 +22418,14 @@
                   "type": "string"
                 }
               },
+              "phoneNumbers": {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "string"
+                },
+                "description": "Telefones internacionais por destino. Vazio mantém comportamento legado."
+              },
               "additionalTargets": {
                 "type": "array",
                 "maxItems": 10,
@@ -22802,6 +22461,14 @@
             "items": {
               "type": "string"
             }
+          },
+          "phoneNumbers": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string"
+            },
+            "description": "Telefones internacionais por destino. Vazio mantém comportamento legado."
           },
           "additionalTargets": {
             "type": "array",
@@ -24828,7 +24495,6 @@
             "type": "string",
             "enum": [
               "disabled",
-              "internal",
               "external"
             ]
           },
@@ -24860,7 +24526,6 @@
             "type": "string",
             "enum": [
               "disabled",
-              "internal",
               "external"
             ]
           },
@@ -26190,7 +25855,7 @@
           },
           "provider": {
             "type": "string",
-            "example": "local"
+            "example": "openai"
           },
           "model": {
             "type": "string"
@@ -26213,8 +25878,8 @@
               "null"
             ],
             "enum": [
-              "transformers",
-              "whisper.cpp",
+              "openai",
+              "google",
               null
             ]
           },

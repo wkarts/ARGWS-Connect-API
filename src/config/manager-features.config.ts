@@ -24,8 +24,6 @@ export const MANAGER_FEATURE_DEFAULTS = {
   dictation: ['DICTATION_ENABLED', false],
   pusher: ['PUSHER_ENABLED', false],
   sqs: ['SQS_ENABLED', false],
-  nats: ['NATS_ENABLED', false],
-  kafka: ['KAFKA_ENABLED', false],
 } as const;
 
 export function managerFeatures(env: Record<string, string | undefined> = process.env) {
