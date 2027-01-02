@@ -8,6 +8,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import { connect } from '@/services/connect'
 import { eventOptions, instanceConfigDefinitions } from '@/services/integration-definitions'
 import { friendlyError } from '@/services/errors'
+import { featureEnabled } from '@/config/runtime'
 import type { InstanceConfigKey } from '@/types/domain'
 
 const route = useRoute()
@@ -22,11 +23,15 @@ const error = ref('')
 const feedback = ref('')
 const headersText = ref('{}')
 const targetHeaders = ref<string[]>([])
+const phoneNumbersText = ref('')
+const targetPhoneNumbers = ref<string[]>([])
+const parsePhoneNumbers = (raw:string) => raw.split(/\r?\n|,/).map(v=>v.trim()).filter(Boolean)
 const ignoreText = ref('')
 
-const keys = Object.keys(instanceConfigDefinitions) as InstanceConfigKey[]
+const keys = computed(() => (Object.keys(instanceConfigDefinitions) as InstanceConfigKey[])
+  .filter((key) => !['pusher', 'sqs'].includes(key) || featureEnabled(key, false)))
 const selectedDefinition = computed(() => instanceConfigDefinitions[selected.value])
-const isEvent = computed(() => ['webhook','websocket','rabbitmq','nats','sqs','kafka','pusher'].includes(selected.value))
+const isEvent = computed(() => ['webhook','websocket','rabbitmq','sqs','pusher'].includes(selected.value))
 const missingRequirement = computed(() => {
   const v = value.value || {}
   if (selected.value === 'webhook') {
@@ -44,8 +49,8 @@ const missingRequirement = computed(() => {
 function defaults(key: InstanceConfigKey) {
   if (key === 'settings') return { rejectCall:false, groupsIgnore:true, alwaysOnline:false, readMessages:false, readStatus:false, syncFullHistory:false, msgCall:'', voipMaxConcurrentCalls:undefined, voipMaxConcurrentCallsLimit:4 }
   if (key === 'proxy') return { enabled:false, host:'', port:'', protocol:'http', username:'', password:'' }
-  if (key === 'webhook') return { enabled:false, url:'', headers:{}, byEvents:false, base64:false, events:[], additionalTargets:[] }
-  if (['websocket','rabbitmq','nats','sqs','kafka'].includes(key)) return { enabled:false, events:[] }
+  if (key === 'webhook') return { enabled:false, url:'', headers:{}, byEvents:false, base64:false, events:[], phoneNumbers:[], additionalTargets:[] }
+  if (['websocket','rabbitmq','sqs'].includes(key)) return { enabled:false, events:[] }
   if (key === 'pusher') return { enabled:false, appId:'', key:'', secret:'', cluster:'', useTLS:true, events:[] }
   if (key === 'chatwoot') return { enabled:false, url:'', accountId:'', token:'', nameInbox:'', signMsg:false, signDelimiter:'', reopenConversation:false, conversationPending:false, autoCreate:false, importContacts:false, mergeBrazilContacts:false, importMessages:false, daysLimitImportMessages:0, ignoreJids:[] }
   return {}
@@ -72,11 +77,13 @@ function addTarget() {
   if (value.value.additionalTargets.length >= 10) return
   value.value.additionalTargets.push({ name:'', enabled:false, url:'', headers:{}, byEvents:false, events:value.value.events?.length ? [...value.value.events] : eventOptions.map(([key]) => key) })
   targetHeaders.value.push('{}')
+  targetPhoneNumbers.value.push('')
 }
 
 function removeTarget(index: number) {
   value.value.additionalTargets.splice(index, 1)
   targetHeaders.value.splice(index, 1)
+  targetPhoneNumbers.value.splice(index, 1)
 }
 
 function toggleTargetEvent(index: number, eventName: string) {
@@ -97,6 +104,8 @@ async function load() {
     if (selected.value === 'webhook') {
       headersText.value = JSON.stringify(value.value.headers || {}, null, 2)
       targetHeaders.value = value.value.additionalTargets.map((target: any) => JSON.stringify(target.headers || {}, null, 2))
+      phoneNumbersText.value = (Array.isArray(value.value.phoneNumbers) ? value.value.phoneNumbers : []).join('\n')
+      targetPhoneNumbers.value = value.value.additionalTargets.map((target:any)=>(Array.isArray(target.phoneNumbers) ? target.phoneNumbers : []).join('\n'))
     }
     if (selected.value === 'chatwoot') ignoreText.value = Array.isArray(value.value.ignoreJids) ? value.value.ignoreJids.join('\n') : ''
   } catch (e) { error.value = friendlyError(e) }
@@ -136,12 +145,12 @@ async function save() {
         try { headers = JSON.parse(targetHeaders.value[index] || '{}') }
         catch { throw new Error(`Cabeçalhos inválidos no destino ${index + 2}.`) }
         if (!headers || Array.isArray(headers) || typeof headers !== 'object' || Object.values(headers).some(item => typeof item !== 'string')) throw new Error(`Os cabeçalhos do destino ${index + 2} precisam ser um objeto de textos.`)
-        return { name:target.name, enabled:target.enabled, url:target.url.trim(), headers, byEvents:target.byEvents, events:target.events }
+        return { name:target.name, enabled:target.enabled, url:target.url.trim(), headers, byEvents:target.byEvents, events:target.events, phoneNumbers:parsePhoneNumbers(targetPhoneNumbers.value[index] || '') }
       })
     }
     if (selected.value === 'chatwoot') value.value.ignoreJids = ignoreText.value.split(/\r?\n|,/).map((entry) => entry.trim()).filter(Boolean)
     const payload: Record<string, any> = selected.value === 'webhook'
-      ? { enabled:value.value.enabled, url:value.value.url, headers:value.value.headers, byEvents:value.value.byEvents, base64:value.value.base64, events:value.value.events, additionalTargets:value.value.additionalTargets }
+      ? { enabled:value.value.enabled, url:value.value.url, headers:value.value.headers, byEvents:value.value.byEvents, base64:value.value.base64, events:value.value.events, phoneNumbers:parsePhoneNumbers(phoneNumbersText.value), additionalTargets:value.value.additionalTargets }
       : { ...value.value }
     delete payload.voipMaxConcurrentCallsLimit
     if (selected.value === 'settings') {
@@ -222,6 +231,7 @@ onMounted(load)
               <label class="field"><span>URL do principal</span><input v-model="value.url" type="url" placeholder="https://..."/></label>
               <div class="field-grid two"><label class="toggle-field"><input v-model="value.byEvents" type="checkbox"/><span><strong>Adicionar evento à URL</strong><small>Use apenas quando o receptor possuir rotas como /messages-upsert.</small></span></label><label class="toggle-field"><input v-model="value.base64" type="checkbox"/><span><strong>Enviar mídia codificada</strong><small>Aplica-se a todos os destinos desta instância.</small></span></label></div>
               <label class="field"><span>Cabeçalhos adicionais</span><textarea v-model="headersText" rows="6" spellcheck="false"></textarea><small>Objeto JSON com os cabeçalhos enviados nas requisições.</small></label>
+              <label class="field"><span>Filtrar por números (opcional)</span><textarea v-model="phoneNumbersText" rows="3" placeholder="+5511999990000"></textarea><small>Um número internacional por linha ou vírgula. Vazio encaminha os eventos normalmente; preenchido limita a mensagens individuais desses números.</small></label>
               <div class="webhook-targets">
                 <div class="webhook-section-head"><div><strong>Destinos adicionais</strong><small>Até 10 URLs independentes. Uma falha em um destino não impede os demais.</small></div><button class="btn ghost compact" type="button" :disabled="value.additionalTargets?.length >= 10" @click="addTarget">Adicionar destino</button></div>
                 <div v-for="(target,index) in value.additionalTargets" :key="index" class="webhook-target-card">
@@ -230,6 +240,7 @@ onMounted(load)
                   <div class="field-grid two"><label class="field"><span>Nome</span><input v-model="target.name" maxlength="80" placeholder="Ex.: sistema alternativo"/></label><label class="field"><span>URL</span><input v-model="target.url" type="url" placeholder="https://..."/></label></div>
                   <label class="toggle-field"><input v-model="target.byEvents" type="checkbox"/><span><strong>Adicionar evento à URL deste destino</strong></span></label>
                   <label class="field"><span>Cabeçalhos deste destino (JSON)</span><textarea v-model="targetHeaders[index]" rows="3" spellcheck="false"></textarea></label>
+                  <label class="field"><span>Filtrar números deste destino</span><textarea v-model="targetPhoneNumbers[index]" rows="3"></textarea><small>Vazio: sem filtro. Um número por linha ou vírgula.</small></label>
                   <div class="webhook-target-events"><div class="webhook-section-head"><strong>Eventos deste destino</strong><div class="page-actions"><button class="btn ghost compact" type="button" @click="target.events = eventOptions.map(([key]) => key)">Todos</button><button class="btn ghost compact" type="button" @click="target.events = []">Padrão (todos)</button></div></div><small>Sem seleção significa todos os eventos quando ativo.</small><div class="event-grid"><label v-for="([eventName,label]) in eventOptions" :key="eventName" :class="['event-option', {active:(target.events || []).includes(eventName)}]"><input type="checkbox" :checked="(target.events || []).includes(eventName)" @change="toggleTargetEvent(index,eventName)"/><span>{{ label }}</span></label></div></div>
                 </div>
               </div>

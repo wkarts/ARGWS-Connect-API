@@ -259,7 +259,7 @@ function integrationPayload(key: IntegrationKey, data: any) {
   return payload
 }
 
-const eventConfigKeys = new Set<InstanceConfigKey>(['webhook', 'websocket', 'rabbitmq', 'nats', 'sqs', 'kafka', 'pusher'])
+const eventConfigKeys = new Set<InstanceConfigKey>(['webhook', 'websocket', 'rabbitmq', 'sqs', 'pusher'])
 
 export const current = {
   async status() {
@@ -872,9 +872,7 @@ export const current = {
   async saveEmbeddingSettings(data: { version: number; enabled: boolean; allowedOrigins: string[] }): Promise<ManagerEmbeddingSettings> {
     return api<ManagerEmbeddingSettings>('/manager-api/v1/embedding', { method: 'PUT', data })
   },
-  async traccarOverview(): Promise<{ server: any; devices: any[]; positions: any[]; refreshedAt: string; map?: { tileUrl: string } }> {
-    return api<{ server: any; devices: any[]; positions: any[]; refreshedAt: string; map?: { tileUrl: string } }>('/manager-api/v1/traccar/overview')
-  },
+
   async storagePolicy() { return api<any>('/manager-api/v1/storage/policy') },
   async saveStoragePolicy(data: any) { return api<any>('/manager-api/v1/storage/policy', { method: 'PUT', data }) },
   async storageExecutions(input: { page?: number; limit?: number; until?: string } = {}) {

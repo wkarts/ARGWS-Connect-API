@@ -4,11 +4,8 @@ import { traccarDestination } from './traccar-client';
 export class FindHubTraccarService {
   public async send(config: FindHubTraccarConfig, device: FindHubDevice, position: FindHubPosition): Promise<void> {
     if (!config.enabled || !config.url) return;
-    const internal =
-      process.env.TRACCAR_ENABLED === 'true' &&
-      process.env.TRACCAR_MODE === 'internal' &&
-      new URL(config.url).origin === new URL(process.env.TRACCAR_INTERNAL_RECEIVER_URL || 'http://traccar:5055').origin;
-    traccarDestination(config.url, internal, true);
+    if (process.env.TRACCAR_ENABLED !== 'true') return;
+    traccarDestination(config.url, false, true);
     const body = new URLSearchParams({
       id: config.deviceId || device.googleDeviceId,
       valid: '1',

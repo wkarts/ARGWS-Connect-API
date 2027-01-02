@@ -135,6 +135,7 @@ function harness(options = {}) {
       async findMany(args) { calls.push(['devices.findMany', plain(args)]); return []; },
     },
   };
+  // Legacy Nats rows remain in Prisma until instance deletion; no NATS transport is initialized.
   for (const name of [
     'session', 'chat', 'contact', 'messageUpdate', 'message', 'webhook', 'chatwoot',
     'proxy', 'rabbitmq', 'nats', 'sqs', 'integrationSession', 'typebot', 'websocket', 'setting', 'label',
@@ -313,12 +314,14 @@ test('inactive generic form defaults and qrcode flag do not trigger WhatsApp pai
 test('same public create flow preserves instance token and event transport configuration', async () => {
   const h = harness();
   const input = findHub({ token: 'test-instance-token', webhook: { url: 'https://example.invalid/hook' },
-    websocket: { enabled: true }, rabbitmq: { enabled: true }, nats: { enabled: true }, sqs: { enabled: true } });
+    websocket: { enabled: true }, rabbitmq: { enabled: true }, sqs: { enabled: true } });
   const result = await h.controller.createInstance(input);
   assert.equal(result.hash, 'test-instance-token');
   assert.equal(h.rows.get(input.instanceName).token, result.hash);
   assert.equal(result.webhook.webhookUrl, input.webhook.url);
-  for (const key of ['websocket', 'rabbitmq', 'nats', 'sqs']) assert.equal(result[key].enabled, true);
+  for (const key of ['websocket', 'rabbitmq', 'sqs']) assert.equal(result[key].enabled, true);
+  assert.equal(result.nats, undefined);
+  assert.equal(result.kafka, undefined);
   assert.deepEqual(h.calls.find(([name]) => name === 'events.setInstance')[2], plain(input));
 });
 

@@ -54,6 +54,13 @@ function finite(value, label, minimum = 0) {
 
 function validateReport(kind, report, env) {
   assert.ok(report && typeof report === 'object' && !Array.isArray(report), 'Evidence must be a JSON object.');
+  if (kind === 'cloud') {
+    assert.equal(report.event, 'cloud_transport_smoke');
+    assert.equal(report.mocked,true);assert.equal(report.passed,true);
+    assert.equal(report.architecture,{X64:'x64',ARM64:'arm64'}[env.RUNNER_ARCH]);
+    assert.deepEqual(report.results,[{provider:'openai',calls:1,passed:true},{provider:'google',calls:2,passed:true}]);
+    return;
+  }
   if (kind === 'native') {
     assert.equal(report.nativeRecognition, true, 'Native recognition must have passed.');
     assert.equal(report.sameProcessReused, true, 'Both recordings must reuse the native process.');
@@ -101,7 +108,7 @@ function fenced(text, language) {
 
 function preserve(kind, env = process.env) {
   validatePolicy(env);
-  assert.ok(kind === 'native' || kind === 'rabbitmq', 'Expected native, rabbitmq or policy.');
+  assert.ok(kind === 'native' || kind === 'cloud' || kind === 'rabbitmq', 'Expected native, rabbitmq or policy.');
   assert.ok(path.isAbsolute(env.RUNNER_TEMP || ''), 'RUNNER_TEMP must be absolute.');
   assert.ok(path.isAbsolute(env.GITHUB_STEP_SUMMARY || ''), 'GITHUB_STEP_SUMMARY must be absolute.');
   assert.match(env.GITHUB_RUN_ID || '', /^[0-9]+$/);
@@ -115,7 +122,9 @@ function preserve(kind, env = process.env) {
   const headSha = env.SPEECH_EVIDENCE_HEAD_SHA || checkoutSha;
   assert.match(headSha, /^[a-f0-9]{40,64}$/);
   let reportFile;
-  if (kind === 'native') {
+  if (kind === 'cloud') {
+    reportFile = path.join(env.RUNNER_TEMP, `speech-cloud-smoke-${env.RUNNER_ARCH}.json`);
+  } else if (kind === 'native') {
     reportFile = path.join(env.RUNNER_TEMP, `speech-native-smoke-${env.RUNNER_ARCH}.json`);
   } else {
     assert.ok(['postgresql', 'mysql'].includes(env.DATABASE_PROVIDER), 'Expected a SQL provider.');
@@ -129,9 +138,9 @@ function preserve(kind, env = process.env) {
     const log = readBounded(path.join(path.dirname(reportFile), 'rabbitmq.log'), LOG_LIMIT, true);
     if (log) files.push(log);
   }
-  const image = kind === 'native' ? env.SPEECH_SMOKE_IMAGE : report.image || null;
-  const imageId = kind === 'native' ? env.SPEECH_EVIDENCE_IMAGE_ID : null;
-  if (kind === 'native') {
+  const image = ['native','cloud'].includes(kind) ? env.SPEECH_SMOKE_IMAGE : report.image || null;
+  const imageId = ['native','cloud'].includes(kind) ? env.SPEECH_EVIDENCE_IMAGE_ID : null;
+  if (['native','cloud'].includes(kind)) {
     assert.ok(typeof image === 'string' && image.length > 0 && image.length <= 512, 'Native image reference required.');
     assert.match(imageId || '', /^sha256:[a-f0-9]{64}$/, 'Resolved native image ID required.');
   }

@@ -2,7 +2,7 @@ import { prismaRepository, waMonitor } from '@api/server.module';
 import { BadRequestException } from '@exceptions';
 import { NextFunction, Request, Response } from 'express';
 
-const allowed = new Set(['instance', 'findhub', 'webhook', 'websocket', 'rabbitmq', 'nats', 'sqs', 'kafka', 'pusher']);
+const allowed = new Set(['instance', 'findhub', 'webhook', 'websocket', 'rabbitmq', 'sqs', 'pusher']);
 
 export async function findHubChannelBoundary(req: Request, _res: Response, next: NextFunction) {
   const name = req.params.instanceName;

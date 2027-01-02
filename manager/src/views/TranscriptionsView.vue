@@ -13,7 +13,6 @@ import { reportedSpeechProgress, speechPollDelay, speechPoolLabel, speechProgres
 
 const jobs = ref<TranscriptionJob[]>([])
 const workerHealth = ref<SpeechHealth | null>(null)
-const modelBusy = ref(false)
 const selectedFile = ref<File | null>(null)
 const language = ref('pt')
 const busy = ref(false)
@@ -54,8 +53,9 @@ const poolLabel = computed(() => speechPoolLabel(workerHealth.value))
 const acceptingJobs = computed(() => workerHealth.value?.enabled !== false && workerHealth.value?.acceptingJobs !== false)
 
 const selected = computed(() => jobs.value.find((job) => job.id === selectedId.value) || jobs.value[0] || null)
+const workerProviderLabel = computed(() => workerHealth.value?.engine || 'Provedor')
+const jobProviderLabel = computed(() => selected.value?.engine || selected.value?.provider || '—')
 const active = computed(() => jobs.value.filter((job) => ['queued', 'processing'].includes(job.status)).length)
-const modelDownload = computed(() => workerHealth.value?.modelDownload || null)
 const selectedSize = computed(() => selectedFile.value
   ? `${formatSize(selectedFile.value.size)} · pronto para enviar`
   : `OGG, Opus, MP3, M4A, WAV, WEBM ou AMR · até ${formatSize(maxUploadBytes.value)}`)
@@ -83,17 +83,6 @@ function formatSize(value: number) {
   if (bytes < 1024) return `${Math.round(bytes)} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-function modelDownloadLabel(status?: string) {
-  return ({
-    not_installed: 'Ainda não instalado',
-    downloading: 'Baixando para o volume persistente',
-    verifying: 'Verificando a integridade dos arquivos',
-    ready: 'Instalado neste servidor',
-    failed: 'O download falhou',
-    unavailable: 'Instalação manual',
-  } as Record<string, string>)[String(status || '')] || 'Verificando o modelo'
 }
 
 function queuedAge(value?: string) {
@@ -300,29 +289,6 @@ async function load() {
   if (!disposed) schedulePolling()
 }
 
-async function downloadModel() {
-  const model = modelDownload.value
-  if (!model?.available || modelBusy.value) return
-  modelBusy.value = true
-  error.value = ''
-  success.value = ''
-  try {
-    const result = await connect.downloadSpeechModel(String(model.id || workerHealth.value?.model || 'Xenova/whisper-small'), model.status === 'failed')
-    workerHealth.value = {
-      ...workerHealth.value,
-      modelDownload: { ...model, ...result },
-    }
-    success.value = result.installed
-      ? 'O modelo já está instalado e pronto para ser reutilizado.'
-      : 'Download iniciado. Os arquivos ficarão no volume persistente para os próximos usos.'
-  } catch (cause) {
-    error.value = friendlyError(cause, 'Não foi possível iniciar o download do modelo.')
-    try { workerHealth.value = await connect.transcriptionHealth() } catch { /* Keep the current download state visible. */ }
-  } finally {
-    modelBusy.value = false
-    schedulePolling()
-  }
-}
 
 function deferAfterError(cause: unknown) {
   retryAfterUntil = Math.max(retryAfterUntil, Date.now() + errorRetryAfterSeconds(cause) * 1000)
@@ -465,18 +431,10 @@ onBeforeUnmount(() => {
       <p class="notice" :class="{ error: workerHealth?.state === 'degraded' || workerHealth?.state === 'offline', 'worker-ready': workerHealth?.workerReady }" role="status" aria-live="polite">{{ poolLabel }}</p>
       <p v-if="workerHealth" class="pool-metrics">{{ workerHealth.queuedJobs || 0 }} na fila<span v-if="workerHealth.pendingLimit"> de {{ workerHealth.pendingLimit }} vagas</span> · {{ workerHealth.processingJobs || 0 }} em processamento<span v-if="workerHealth.oldestQueuedSeconds"> · espera mais antiga {{ clock(workerHealth.oldestQueuedSeconds) }}</span><span v-if="workerHealth.instancePendingLimit"> · até {{ workerHealth.instancePendingLimit }} pendentes por instância</span><br /><span v-if="workerHealth.lastSuccessfulInferenceAt">Último reconhecimento concluído: {{ stamp(workerHealth.lastSuccessfulInferenceAt) }}</span><span v-else>Esta execução do serviço ainda não informou um reconhecimento concluído.</span></p>
 
-      <section v-if="workerHealth?.enabled && modelDownload" class="model-card" aria-live="polite">
-        <div class="model-copy">
-          <strong>Modelo de voz · {{ modelDownload.id || workerHealth.model }}</strong>
-          <p>{{ modelDownloadLabel(modelDownload.status) }} · Os arquivos verificados são reutilizados entre reinícios. O modelo permanece residente durante uso próximo; seu carregamento e o reconhecimento têm estados separados.</p>
-          <div v-if="modelDownload.status === 'downloading'" class="model-progress">
-            <progress :value="modelDownload.progressPercent || 0" max="100">{{ modelDownload.progressPercent || 0 }}%</progress>
-            <small>{{ modelDownload.progressPercent || 0 }}% · {{ formatSize(modelDownload.downloadedBytes || 0) }} baixados<span v-if="modelDownload.totalBytes"> de {{ formatSize(modelDownload.totalBytes) }}</span></small>
-          </div>
-          <p v-if="modelDownload.errorMessage" class="model-error" role="alert">{{ modelDownload.errorMessage }}</p>
+      <section v-if="workerHealth?.enabled" class="model-card" aria-live="polite">
+        <div><strong>Transcrição em nuvem · {{ workerProviderLabel }}</strong>
+          <p>Modelo: {{ workerHealth.model || 'configurado na instalação' }}. O áudio é processado pelo provedor configurado; nenhum modelo é baixado neste servidor.</p>
         </div>
-        <button v-if="modelDownload.available && !modelDownload.installed && modelDownload.status !== 'downloading'" type="button" class="btn primary model-button" :disabled="modelBusy" @click="downloadModel"><AppIcon name="download" :size="15" />{{ modelBusy ? 'Iniciando…' : modelDownload.status === 'failed' ? 'Tentar novamente' : 'Baixar modelo' }}</button>
-        <span v-else-if="modelDownload.installed" class="model-ready"><AppIcon name="check" :size="15" />Instalado</span>
       </section>
 
       <div class="transcription-layout">
@@ -521,7 +479,7 @@ onBeforeUnmount(() => {
         <div v-else-if="selected.status === 'completed'" class="result-body"><p>{{ selected.text || 'Sem texto reconhecido.' }}</p><footer><span>Idioma: {{ selected.detectedLanguage || selected.language || 'detectado automaticamente' }}</span><span>Duração: {{ duration(selected.durationMs) }}</span><span>Concluída: {{ stamp(selected.completedAt) }}</span><span v-if="selected.workerId">Worker: {{ selected.workerId }}</span><span>Tentativa: {{ selected.attempts || 1 }}</span></footer></div>
         <div v-else class="result-error"><AppIcon name="warning" :size="19" /><div><strong>{{ statusLabel(selected.status) }}</strong><p>Este trabalho foi interrompido.</p></div></div>
         <p v-if="selected.status === 'processing' && selected.text" class="partial-result"><strong>Texto parcial</strong><br />{{ selected.text }}</p>
-        <p class="execution-model">Motor: {{ selected.engine || selected.provider }} · modelo efetivo: {{ selected.effectiveModel || selected.model }}<span v-if="selected.requestedModel && selected.requestedModel !== (selected.effectiveModel || selected.model)"> · solicitado: {{ selected.requestedModel }}</span><span v-if="selected.modelRevision"> · revisão: {{ selected.modelRevision }}</span></p>
+        <p class="execution-model">Motor: {{ jobProviderLabel }} · modelo efetivo: {{ selected.effectiveModel || selected.model }}<span v-if="selected.requestedModel && selected.requestedModel !== (selected.effectiveModel || selected.model)"> · solicitado: {{ selected.requestedModel }}</span><span v-if="selected.modelRevision"> · revisão: {{ selected.modelRevision }}</span></p>
       </PanelCard>
     </div>
   </AppShell>

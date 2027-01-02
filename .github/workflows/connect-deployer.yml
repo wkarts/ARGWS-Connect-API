@@ -37,7 +37,7 @@ jobs:
       - run: cargo test --manifest-path tools/connect-deployer/gui/Cargo.toml
 
   binaries:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     needs: test
     runs-on: windows-2022
     timeout-minutes: 15
@@ -93,11 +93,16 @@ jobs:
           $gui = (Resolve-Path build\connect-deployer\argws-connect-deployer-gui-win-x64.exe).Path
           Test-PeX64 $exe
           Test-PeX64 $gui
-          & $exe plan --flavor develop --modules operations,traccar --json
+          & $exe plan --flavor develop --modules operations,transcription --json
           if ($LASTEXITCODE -ne 0) { throw 'Rust deployer plan failed' }
+          # Traccar is external only; a retired internal module must be rejected.
+          $PSNativeCommandUseErrorActionPreference = $false
+          $retiredModuleOutput = & $exe plan --flavor develop --modules operations,traccar --json 2>&1
+          $retiredModuleExit = $LASTEXITCODE
+          if ($retiredModuleExit -eq 0 -or ($retiredModuleOutput | Out-String) -notmatch 'modulo desconhecido: traccar') { throw 'Rust deployer accepted or did not reject the retired Traccar module as expected' }
           $out = Join-Path $env:RUNNER_TEMP 'argws-connect-deployer-smoke'
           if (Test-Path $out) { Remove-Item -Recurse -Force $out }
-          & $exe generate --flavor develop --modules operations,traccar --output $out
+          & $exe generate --flavor develop --modules operations,transcription --output $out
           if ($LASTEXITCODE -ne 0) { throw 'Rust deployer generate failed' }
           & $exe validate --directory $out
           if ($LASTEXITCODE -ne 0) { throw 'Rust deployer validate failed' }

@@ -106,6 +106,7 @@ export declare namespace wa {
     headers?: JsonValue;
     webhookByEvents?: boolean;
     webhookBase64?: boolean;
+    phoneNumbers?: JsonValue;
     additionalTargets?: JsonValue;
   };
 

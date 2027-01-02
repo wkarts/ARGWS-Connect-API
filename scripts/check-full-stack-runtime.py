@@ -24,9 +24,8 @@ def assess(containers, expected):
         state = item.get('State', {})
         status = state.get('Status', 'unknown')
         health = state.get('Health', {}).get('Status', 'not-configured')
-        ready = (
-            status == 'running' and state.get('Running') and not state.get('Restarting')
-            and health in ('healthy', 'not-configured'))
+        # Every retained Compose service is long-running (including MySQL volume initializer).
+        ready = status == 'running' and state.get('Running') and not state.get('Restarting') and health in ('healthy','not-configured')
         states[service] = {'status': status, 'health': health, 'exitCode': state.get('ExitCode'),
                            'restarts': item.get('RestartCount', 0), 'oomKilled': bool(state.get('OOMKilled')),
                            'ready': bool(ready)}
@@ -73,10 +72,6 @@ def probe(expected, port, deadline):
         if name.startswith('mysql-') and not name.startswith('mysql-volume-init-'):
             checks.append(['docker', 'exec', name, 'sh', '-c',
                 'MYSQL_PWD="$MYSQL_PASSWORD" mysql --connect-timeout=3 --protocol=TCP -h127.0.0.1 -u"$MYSQL_USER" --database="$MYSQL_DATABASE" -Nse "SELECT 1"'])
-        elif name.startswith('nats-'):
-            checks.append(['docker', 'exec', name, 'wget', '-q', '-T', '3', '-O', '/dev/null', 'http://127.0.0.1:8222/healthz'])
-        elif name.startswith('kafka-'):
-            checks.append(['docker', 'exec', name, 'kafka-topics', '--bootstrap-server', 'localhost:9092', '--list'])
     for check in checks:
         remaining = deadline - time.monotonic()
         if remaining <= 0:

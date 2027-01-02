@@ -38,7 +38,7 @@ const audio = {
     model: {
       type: 'string',
       description: 'Deve corresponder ao modelo configurado; não seleciona fallback.',
-      example: 'whisper-base-q5_1',
+      example: 'whisper-1',
     },
     instanceId: {
       type: 'string',
@@ -76,11 +76,11 @@ export const speechJobSchema = {
     originalFilename: text,
     sizeBytes: { type: ['integer', 'null'], minimum: 0 },
     audioHash: text,
-    provider: { type: 'string', example: 'local' },
+    provider: { type: 'string', example: 'openai' },
     model: { type: 'string' },
     requestedModel: text,
     effectiveModel: text,
-    engine: { type: ['string', 'null'], enum: ['transformers', 'whisper.cpp', null] },
+    engine: { type: ['string', 'null'], enum: ['openai','google',null] },
     modelRevision: text,
     language: text,
     status: { type: 'string', enum: ['queued', 'processing', 'completed', 'cancelled', 'failed'] },
@@ -164,7 +164,7 @@ const operations = {
   'GET /health': {
     summary: 'Consultar saúde do pool de fala',
     description:
-      'Distingue supervisor, broker, arquivos verificados, prontidão do motor, capacidade e última inferência real. Pool frio pode aceitar trabalho para carregar o modelo.',
+      'Distingue supervisor, broker, configuração do provedor verificada, prontidão do motor, capacidade e última inferência real. Pool frio pode aceitar trabalho para preparar o cliente cloud.',
     responses: {
       200: { description: 'Diagnóstico do pool; contagens respeitam o escopo.', content: healthContent },
       ...failures,
@@ -173,7 +173,7 @@ const operations = {
   'GET /ready': {
     summary: 'Verificar prontidão real de fala',
     description:
-      'Exige modelo/revisão compatíveis, heartbeat recente e reconhecimento inicial concluído. Consumidor registrado não basta. all exige todos os modos habilitados; um pool frio retorna 503 até atender o primeiro trabalho.',
+      'Exige modelo/revisão compatíveis, heartbeat recente e último reconhecimento autorizado concluído. Consumidor registrado não basta. all exige todos os modos habilitados; um pool frio retorna 503 até atender o primeiro trabalho.',
     parameters: [
       {
         name: 'mode',
@@ -190,9 +190,9 @@ const operations = {
     responses: { 200: { description: 'Modelo configurado e estado de provisionamento.' }, ...failures },
   },
   'POST /models/{modelId}/download': {
-    summary: 'Provisionar ou reparar modelo local',
+    summary: 'Download offline descontinuado',
     description:
-      'Administrativo. Baixa somente o modelo configurado, em revisão fixada. SHA-256 e transferência rodam em processo supervisionado. force=true refaz os arquivos. Download no startup só com SPEECH_MODEL_AUTO_PROVISION=true. Identificador com barra deve ser codificado no segmento da URL.',
+      'Endpoint legado administrativo. Retorna conflito: configure OpenAI ou Google Cloud; não baixa arquivos nem chama provedores.',
     requestBody: {
       required: false,
       content: {

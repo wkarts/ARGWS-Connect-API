@@ -12,8 +12,6 @@ from urllib.parse import urlsplit
 
 DEFAULTS = {
     'OPERATIONS_ENABLED': 'true',
-    'NATS_ENABLED': 'false',
-    'KAFKA_ENABLED': 'false',
     'MYSQL_SERVICE_ENABLED': 'false',
     'TRANSCRIPTION_ENABLED': 'false',
     'OPERATIONS_AGENT_URL': 'http://operations:8092',
@@ -26,8 +24,6 @@ OWN_KEYS = set(DEFAULTS) | {'COMPOSE_PROFILES'}
 ASSIGNMENT = re.compile(r'^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$')
 PROFILE_FLAGS = (
     ('OPERATIONS_ENABLED', 'operations'),
-    ('NATS_ENABLED', 'nats'),
-    ('KAFKA_ENABLED', 'kafka'),
     ('MYSQL_SERVICE_ENABLED', 'mysql'),
     ('TRANSCRIPTION_ENABLED', 'transcription'),
 )
@@ -86,13 +82,7 @@ def profiles(env):
                 selected.append(profile)
         else:
             selected = [item for item in selected if item != profile]
-    traccar_enabled = os.environ.get('TRACCAR_ENABLED', env.get('TRACCAR_ENABLED', 'false'))
-    traccar_mode = os.environ.get('TRACCAR_MODE', env.get('TRACCAR_MODE', 'disabled'))
-    if traccar_enabled == 'true' and traccar_mode == 'internal':
-        if 'traccar' not in selected:
-            selected.append('traccar')
-    else:
-        selected = [item for item in selected if item != 'traccar']
+    selected = [item for item in selected if item not in {'nats','kafka','extended','traccar','traccar-dedicated'}]
     return ','.join(selected)
 
 
@@ -133,8 +123,6 @@ def prepare(text, enable=False):
     changed = text
     existing_profiles = {item.strip() for item in original.get('COMPOSE_PROFILES', '').split(',') if item.strip()}
     inferred_enabled = {
-        'NATS_ENABLED': 'nats' in existing_profiles or 'extended' in existing_profiles,
-        'KAFKA_ENABLED': 'kafka' in existing_profiles or 'extended' in existing_profiles,
         'MYSQL_SERVICE_ENABLED': 'mysql' in existing_profiles,
     }
     for key, default in DEFAULTS.items():

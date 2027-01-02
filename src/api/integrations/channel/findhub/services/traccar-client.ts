@@ -10,24 +10,21 @@ export interface TraccarConnection {
 }
 
 /** Only installation administrators can authorize network destinations. Never follow redirects with credentials. */
-export function traccarDestination(value: string, internal = false, receiver = false): URL {
+export function traccarDestination(value: string, internal = false, _receiver = false): URL {
+  void _receiver;
   const url = new URL(value);
   if (url.username || url.password || url.hash || url.search || !['http:', 'https:'].includes(url.protocol))
     throw new Error('Endereço Traccar inválido.');
-  const internalUrl = receiver
-    ? process.env.TRACCAR_INTERNAL_RECEIVER_URL || 'http://traccar:5055'
-    : process.env.TRACCAR_INTERNAL_URL || 'http://traccar:8082';
-  const allowed = internal
-    ? [new URL(internalUrl).origin]
-    : [
-        ...String(process.env.TRACCAR_ALLOWED_ORIGINS || '').split(','),
-        process.env.TRACCAR_URL || '',
-        process.env.TRACCAR_RECEIVER_URL || '',
-      ]
-        .map((x) => x.trim())
-        .filter(Boolean);
-  if (!allowed.includes(url.origin) || (!internal && url.protocol !== 'https:'))
-    throw new Error('Destino Traccar não autorizado. Configure TRACCAR_ALLOWED_ORIGINS na instalação.');
+  if (internal) throw new Error('Traccar interno foi descontinuado; configure um servidor externo.');
+  const allowed = [
+    ...String(process.env.TRACCAR_ALLOWED_ORIGINS || '').split(','),
+    process.env.TRACCAR_URL || '',
+    process.env.TRACCAR_RECEIVER_URL || '',
+  ]
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (!allowed.includes(url.origin) || url.protocol !== 'https:')
+    throw new Error('Destino Traccar externo não autorizado. Configure TRACCAR_ALLOWED_ORIGINS na instalação.');
   if (url.pathname !== '/') throw new Error('Informe a origem Traccar, sem caminho, parâmetros ou credenciais.');
   return url;
 }
@@ -36,29 +33,15 @@ export function resolveTraccarConnection(config: TraccarConnection): TraccarConn
   if (config.mode === 'disabled') return { mode: 'disabled' };
   if (String(process.env.TRACCAR_ENABLED || 'false').toLowerCase() !== 'true')
     throw new Error('A integração Traccar está desabilitada na instalação.');
-  if (!['internal', 'external'].includes(config.mode)) throw new Error('Modo Traccar inválido.');
-  const internal = config.mode === 'internal';
-  if (internal && process.env.TRACCAR_MODE !== 'internal')
-    throw new Error('O Traccar interno não foi habilitado no deploy.');
-  const url = traccarDestination(
-    internal ? process.env.TRACCAR_INTERNAL_URL || 'http://traccar:8082' : config.url || process.env.TRACCAR_URL || '',
-    internal,
-  );
-  const receiverUrl = traccarDestination(
-    internal
-      ? process.env.TRACCAR_INTERNAL_RECEIVER_URL || 'http://traccar:5055'
-      : config.receiverUrl || process.env.TRACCAR_RECEIVER_URL || '',
-    internal,
-    true,
-  );
+  if (config.mode !== 'external')
+    throw new Error('Traccar interno descontinuado. Configure servidor externo explicitamente.');
+  const url = traccarDestination(config.url || process.env.TRACCAR_URL || '');
+  const receiverUrl = traccarDestination(config.receiverUrl || process.env.TRACCAR_RECEIVER_URL || '', false, true);
   const timeoutMs = Number(config.timeoutMs ?? process.env.FINDHUB_TRACCAR_TIMEOUT_MS ?? 10000);
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 60000)
     throw new Error('Timeout Traccar inválido.');
-  const token = internal
-    ? process.env.TRACCAR_TOKEN || ''
-    : config.token || (url.origin === process.env.TRACCAR_URL ? process.env.TRACCAR_TOKEN || '' : '');
-  if (!internal && (!token || token.length > 8192 || /[\r\n]/.test(token)))
-    throw new Error('Informe um token Traccar válido.');
+  const token = config.token || (url.origin === process.env.TRACCAR_URL ? process.env.TRACCAR_TOKEN || '' : '');
+  if (!token || token.length > 8192 || /[\r\n]/.test(token)) throw new Error('Informe um token Traccar válido.');
   return { mode: config.mode, url: url.origin, receiverUrl: receiverUrl.origin, token, timeoutMs };
 }
 
@@ -143,12 +126,6 @@ export class TraccarClient {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (this.cookie) headers.Cookie = this.cookie;
     else if (this.config.token) headers.Authorization = 'Bearer ' + this.config.token;
-    else if (this.config.mode === 'internal') {
-      const email = process.env.TRACCAR_ADMIN_EMAIL,
-        password = process.env.TRACCAR_ADMIN_PASSWORD;
-      if (!email || !password) throw new Error('Credenciais do Traccar interno ausentes.');
-      headers.Authorization = 'Basic ' + Buffer.from(email + ':' + password).toString('base64');
-    }
     if (form) headers['Content-Type'] = 'application/x-www-form-urlencoded';
     else if (payload !== undefined) headers['Content-Type'] = 'application/json';
     let response: Response;
@@ -201,20 +178,8 @@ export class TraccarClient {
 
   public async session(): Promise<void> {
     this.cookie = '';
-    if (this.config.token) {
-      // Token query is required by the official session endpoint; it never reaches browser/log output.
-      await this.request('/api/session?token=' + encodeURIComponent(this.config.token));
-    } else {
-      await this.request(
-        '/api/session',
-        'POST',
-        undefined,
-        new URLSearchParams({
-          email: process.env.TRACCAR_ADMIN_EMAIL || '',
-          password: process.env.TRACCAR_ADMIN_PASSWORD || '',
-        }),
-      );
-    }
+    if (!this.config.token) throw new Error('Token externo Traccar ausente.');
+    await this.request('/api/session?token=' + encodeURIComponent(this.config.token));
     if (!this.cookie) throw new Error('O Traccar não forneceu uma sessão para o realtime.');
   }
 

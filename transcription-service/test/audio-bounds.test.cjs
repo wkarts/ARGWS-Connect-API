@@ -47,7 +47,7 @@ test('PCM longo fica em arquivo temporário e é lido em trechos com limpeza fin
     await assert.rejects(fs.stat(decoded.pcmPath), { code: 'ENOENT' });
 
     const seen = [];
-    const provider = createProvider({ provider: 'local', vadThresholdDb: -45,
+    const provider = createProvider({ provider: 'openai', vadThresholdDb: -45,
       chunkSeconds: 30, strideSeconds: 5, maxDurationSeconds: 66 }, {
       createPipeline: async () => async (samples) => {
         seen.push(samples.length);
@@ -77,7 +77,7 @@ test('VAD fragmentado agrega frases em janela e não invoca um modelo por frase'
   const samples = new Float32Array(16000 * 30);
   for (let second = 0; second < 30; second += 2) samples.fill(0.2, second * 16000, (second + 1) * 16000);
   let calls = 0;
-  const provider = createProvider({ provider: 'local', vadThresholdDb: -45,
+  const provider = createProvider({ provider: 'openai', vadThresholdDb: -45,
     chunkSeconds: 30, strideSeconds: 5 }, {
     decodeAudio: async () => ({ samples, durationMs: 30000 }),
     createPipeline: async () => async () => { calls += 1; return { text: 'frases agregadas' }; },
@@ -90,7 +90,7 @@ test('checkpoint usa maior offset temporal sem somar os cinco segundos sobrepost
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'speech-offset-test-'));
   try {
     const filePath = await wav(directory, 65);
-    const provider = createProvider({ provider: 'local', vadThresholdDb: -45,
+    const provider = createProvider({ provider: 'openai', vadThresholdDb: -45,
       chunkSeconds: 30, strideSeconds: 5, maxDurationSeconds: 66 }, {
       createPipeline: async () => async () => ({ text: 'fala' }),
     });

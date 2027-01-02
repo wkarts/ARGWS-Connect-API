@@ -26,80 +26,16 @@ O heartbeat de controle renova a lease, mas **não equivale a progresso do recon
 
 O cancelamento fica registrado no banco. O worker interrompe o grupo de processos do motor, confirma sua morte e só então libera a execução. Perda de lease ou de conexão de controle também encerra o motor. Um processo cuja morte não foi confirmada impede nova inferência naquele coordenador. Cancelar pode deixar a lease visível por alguns segundos; excluir a fonte nesse intervalo retorna `409` para permitir a parada segura.
 
-## Motores e identidade do modelo
+## Provedores cloud e identidade do modelo
 
-O catálogo permitido está em [`scripts/speech-models.json`](../../scripts/speech-models.json). A seleção deve ser igual na API e no worker. O perfil atual permanece explícito; não há troca automática por um modelo menor.
+O serviço usa um provedor explicitamente selecionado: OpenAI ou Google Cloud Speech-to-Text. Não há fallback offline nem download de modelos. O áudio é normalizado em janelas PCM limitadas a 30 segundos e enviado ao provedor via HTTPS. A fila e os checkpoints preservam o escopo e a idempotência dos trabalhos existentes. A mudança do provedor/modelo não retoma checkpoints antigos incompatíveis; drene os trabalhos anteriores.
 
-| Motor | `SPEECH_MODEL` | Formato e revisão | Perfil de memória inicial |
-| --- | --- | --- | --- |
-| `transformers` | `Xenova/whisper-small` | ONNX q8, `2d67713f236afa48a18992566e7647f6ca848e13` | Compatibilidade: teto de 4 GiB por pool |
-| `whisper.cpp` | `whisper-base-q5_1` | GGML q5_1, `5359861c739e955e79d9a303bcbc70fb988958b1` | Canário: teto de 1280 MiB por pool |
-| `whisper.cpp` | `whisper-small-q5_1` | GGML q5_1, mesma revisão fixada | Catálogo: referência inicial de 2048 MiB; requer ensaio próprio |
+- OpenAI: `SPEECH_PROVIDER=openai`, `SPEECH_MODEL=whisper-1`, `SPEECH_OPENAI_API_KEY` por segredo da instalação. A API aceita multipart `audio/transcriptions`.
+- Google: `SPEECH_PROVIDER=google`, `SPEECH_MODEL=latest_long`, credencial service account em `SPEECH_GOOGLE_SERVICE_ACCOUNT_JSON` ou arquivo privado `SPEECH_GOOGLE_SERVICE_ACCOUNT_FILE`. OAuth utiliza endpoint fixo do Google, com token em memória; o áudio usa `speech:recognize` v1. Idioma padrão `SPEECH_GOOGLE_LANGUAGE=pt-BR`.
+- `SPEECH_MODEL_REVISION` identifica a configuração; sem preenchimento, usa `cloud:provider:model`. Isso não fixa internamente a revisão do modelo hospedado.
+- Ativação é opt-in, pode gerar cobrança e transmite áudio ao fornecedor; verifique consentimento, política de dados e região antes de habilitar. Nenhum áudio de teste é enviado no startup. O status informa configuração/saúde de worker, não comprova reconhecimento real até um trabalho autorizado concluir.
 
-Esses valores são **orçamentos de configuração**, não medições universais de consumo. O teto do container inclui coordenador, motor, FFmpeg, cache e tmpfs. Não aplique o teto do modelo base ao perfil Transformers sem medir o conjunto.
-
-O arquivo base q5_1 tem 59.707.625 bytes; o small q5_1 tem 190.085.487 bytes. Seus hashes SHA-256 estão fixados no catálogo. O binário whisper.cpp usa o commit `4979e04f5dcaccb36057e059bbaed8a2f5288315` (v1.8.2), build CPU sem CUDA. Em amd64, inclui variantes de CPU escolhidas pelo GGML conforme as instruções disponíveis; em arm64, usa ARMv8-a/NEON. O build e os detalhes de cgroups estão em [deploy/speech](../../deploy/speech/README.md).
-
-`provider=local`, `requestedModel`, `effectiveModel`, `engine` e `modelRevision` distinguem solicitação e execução. `SPEECH_PROVIDER=openai` não é um apelido de local: configurações incompatíveis falham claramente. Um modelo/revisão diferente do motor residente não é atendido por fallback silencioso.
-
-### Canário whisper.cpp no develop
-
-Incorpore [`canary-whisper-cpp.env.example`](../../deploy/speech/canary-whisper-cpp.env.example) ao `.env` existente, preservando segredos, paths e outros perfis. Os campos essenciais são:
-
-```dotenv
-SPEECH_ENABLED=true
-TRANSCRIPTION_ENABLED=true
-DICTATION_ENABLED=true
-MANAGER_FEATURE_TRANSCRIPTION=true
-SPEECH_PROVIDER=local
-SPEECH_ENGINE=whisper.cpp
-SPEECH_WORKER_MODE=pool
-SPEECH_MODEL=whisper-base-q5_1
-SPEECH_MODEL_PATH=/models/whisper.cpp/base-q5_1
-SPEECH_WHISPER_MODEL_FILE=/models/whisper.cpp/base-q5_1/ggml-base-q5_1.bin
-SPEECH_WHISPER_MODEL_SHA256=422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898
-SPEECH_GLOBAL_CONCURRENCY=1
-SPEECH_INFERENCE_THREADS=1
-SPEECH_INFERENCE_INTER_THREADS=1
-SPEECH_SERVICE_MEMORY=1280m
-SPEECH_SERVICE_CPUS=1.00
-SPEECH_SERVICE_TMPFS_SIZE=128m
-```
-
-Inclua `transcription` em `COMPOSE_PROFILES` sem retirar os perfis das demais integrações. Há um único serviço de worker para os dois modos; os manifests fixam uma réplica para reconciliar instalações com o valor antigo `SPEECH_TRANSCRIPTION_REPLICAS=2`. O serviço separado de ditado não deve continuar ativo. API e worker precisam usar imagens da mesma revisão da correção.
-
-### Orçamento agregado da VPS
-
-O limite AMQP só abrange participantes do mesmo broker/vhost/pool. Duas stacks com brokers independentes ainda podem consumir seus tetos individuais ao mesmo tempo. Para limitar a soma, configure um cgroup pai comum em **todas** as stacks de fala do host, usando `SPEECH_CGROUP_PARENT` e o exemplo [connect-speech.slice](../../deploy/speech/connect-speech.slice.example). A documentação de [orçamento por host](../../deploy/speech/README.md#teto-agregado-para-stacks-no-mesmo-host) explica os requisitos do driver e a verificação.
-
-A associação ao cgroup é opt-in. Um valor vazio mantém somente os limites por container. Reserve separadamente a memória da API, banco, RabbitMQ, MinIO, WhatsApp e sistema operacional.
-
-## Provisionamento e reparo
-
-O download automático no início é **opt-in**, por `SPEECH_MODEL_AUTO_PROVISION=true`. Sem essa opção, o administrador inicia o download pelo Manager ou pela API. Verificação SHA-256, transferência e reparo rodam em um processo supervisionado, separado do servidor HTTP. Consultas de status usam um fingerprint pequeno dos arquivos; uma mudança dispara nova verificação e retira a prontidão até ela terminar.
-
-A API monta o volume persistente em leitura/escrita e o worker em somente leitura. O provisionador fixa a revisão remota, limita bytes e tempo, valida hashes, prepara uma pasta temporária e troca o diretório de forma controlada. A trava é compartilhada no volume, evitando downloads simultâneos entre réplicas. Um journal permite recuperar uma instalação interrompida e remover o estágio registrado, preservando o modelo anterior quando a troca não terminou.
-
-No endpoint administrativo:
-
-```http
-POST /v1/speech/models/whisper-base-q5_1/download
-apikey: SUA_CHAVE_ADMINISTRATIVA
-Content-Type: application/json
-
-{"force": true}
-```
-
-`force=true` permite reparar uma instalação corrompida. Para modelos com `/` no identificador, codifique o segmento de caminho, por exemplo `Xenova%2Fwhisper-small`. Somente o modelo configurado e permitido pode ser baixado por esse endpoint. `activate` confirma a configuração; trocar motor/modelo requer provisionar, alinhar as variáveis e reiniciar o pool. Faça essa troca depois de drenar os jobs que pedem o modelo anterior.
-
-Também é possível provisionar no host ou em um container administrativo:
-
-```bash
-node scripts/speech-model-provision.cjs whisper-base-q5_1 ./models
-node scripts/speech-model-provision.cjs whisper-base-q5_1 ./models --verify
-```
-
-Para um host sem acesso à internet, execute o provisionador em ambiente autorizado e transfira o diretório completo, incluindo `.speech-model-checksums.json`. Preserve a estrutura definida no catálogo. O worker não baixa pesos durante a inferência. A API aceita os diretórios do catálogo sob `SPEECH_MODELS_PATH` (padrão `/models`); um caminho arbitrário ou modelo fora do catálogo fica indisponível.
+Mantenha a configuração local do host e a reserva do job durável; o serviço tem uma réplica por instalação e limites de CPU/memória. Não copie exemplos sobre segredos existentes. Os antigos endpoints de download retornam estado indisponível, sem baixar arquivos.
 
 ## Limites de admissão, armazenamento e execução
 

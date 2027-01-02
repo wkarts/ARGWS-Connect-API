@@ -5,6 +5,7 @@ Only deployment files are generated. Runtime secrets and installed stacks are
 never opened by this repository maintenance command. --check is read-only.
 """
 import argparse
+import difflib
 import json
 import re
 from pathlib import Path
@@ -13,8 +14,6 @@ ROOT = Path(__file__).resolve().parents[1]
 ENV_KEYS = {
     'COMPOSE_PROFILES': 'operations',
     'OPERATIONS_ENABLED': 'true',
-    'NATS_ENABLED': 'false',
-    'KAFKA_ENABLED': 'false',
     'MYSQL_SERVICE_ENABLED': 'false',
     'OPERATIONS_AGENT_URL': 'http://operations:8092',
     'OPERATIONS_INTERNAL_TOKEN': 'CHANGE_ME_OPERATIONS_INTERNAL_TOKEN',
@@ -26,6 +25,7 @@ CASES = [
     ('docker-compose.yaml', 'api', 'operations', 'argws-connect-net', 'latest', True),
     ('docker-compose.dev.yaml', 'api', 'operations', 'argws-connect-dev-net', 'develop', False),
     ('deploy/develop/compose.yaml', 'api-argws-connect-develop', 'operations-argws-connect-develop', 'argws-connect-develop-net', 'develop', True),
+    ('deploy/canary/compose.yaml', 'api-argws-connect-canary', 'operations-argws-connect-canary', 'argws-connect-canary-net', 'develop', True),
     ('deploy/production/compose.yaml', 'api-argws-connect-production', 'operations-argws-connect-production', 'argws-connect-production-net', 'latest', True),
     ('deploy/homologation/compose.yaml', 'api', 'operations', 'argws-connect-net', 'develop', True),
     ('deploy/cloudpanel/docker-compose.yml', 'api', 'operations', 'argws-connect-net', 'latest', True),
@@ -35,6 +35,7 @@ COMPOSE_ONLY_CASES = ['deploy/canonical/compose.yaml']
 VOLUME_CASES = [
     ('.', 'docker-compose.yaml'),
     ('deploy/develop', 'compose.yaml'),
+    ('deploy/canary', 'compose.yaml'),
     ('deploy/production', 'compose.yaml'),
     ('deploy/homologation', 'compose.yaml'),
     ('deploy/canonical', 'compose.yaml'),
@@ -45,6 +46,7 @@ MYSQL_CASES = [
     ('docker-compose.yaml', 'api', 'argws-connect-net'),
     ('docker-compose.dev.yaml', 'api', 'argws-connect-dev-net'),
     ('deploy/develop/compose.yaml', 'api-argws-connect-develop', 'argws-connect-develop-net'),
+    ('deploy/canary/compose.yaml', 'api-argws-connect-canary', 'argws-connect-canary-net'),
     ('deploy/production/compose.yaml', 'api-argws-connect-production', 'argws-connect-production-net'),
     ('deploy/canonical/compose.yaml', 'api-argws-connect-canonical', 'argws-connect-canonical-net'),
     ('deploy/homologation/compose.yaml', 'api', 'argws-connect-net'),
@@ -154,6 +156,22 @@ def compose_text(text, api, agent, network, image, full):
     return text
 
 
+
+def without_deprecated_controller(text):
+    """Remove only the retired Compose service and its API env wiring.
+
+    No unrelated service, data volume, or dependency is modified.
+    """
+    text = re.sub(
+        r'(?ms)^  service-control(?:-[a-z0-9_-]+)?:\n.*?'
+        r'(?=^  [a-zA-Z][a-zA-Z0-9_.-]*:\n|^[a-zA-Z][^\n]*:\n|\Z)',
+        '', text,
+    )
+    text = re.sub(r'^      (?:- )?SERVICE_CONTROL_(?:URL|TOKEN)(?:[:=]).*\n',
+                  '', text, flags=re.M)
+    return text
+
+
 def ensure_optional_mysql(text, api, network):
     """Keep the normal Compose topology complete; MySQL remains profile-gated."""
     suffix = api[4:] if api.startswith('api-') else ''
@@ -231,26 +249,35 @@ def generate(root):
     """
     outputs = {}
     for path, api, agent, network, image, full in CASES:
-        outputs[path] = compose_text((root / path).read_text(), api, agent, network, image, full)
+        outputs[path] = compose_text(without_deprecated_controller((root / path).read_text()), api, agent, network, image, full)
     for path in COMPOSE_ONLY_CASES:
-        outputs[path] = (root / path).read_text()
+        outputs[path] = without_deprecated_controller((root / path).read_text())
     for path, api, network in MYSQL_CASES:
         source = outputs.get(path, (root / path).read_text())
         outputs[path] = ensure_optional_mysql(source, api, network)
     envs = ['.env.example', 'env.example']
-    directories = ['deploy/develop', 'deploy/production', 'deploy/homologation', 'deploy/cloudpanel', 'deploy/dockge']
+    directories = ['deploy/develop', 'deploy/canary', 'deploy/production', 'deploy/homologation', 'deploy/cloudpanel', 'deploy/dockge']
     for directory in directories:
         envs.append(directory + '/env.example')
         if (root / directory / '.env.example').exists():
             envs.append(directory + '/.env.example')
     for path in envs:
         template = env_text((root / path).read_text())
-        # Speech remains opt-in in every template, including principal develop.
-        # Do not let the operations generator implicitly start the optional ASR.
+        # Compose examples are lightweight. The Deployer UI may recommend
+        # Traccar and ASR, but never forces them onto installed stacks.
         speech_enabled = False
         for flag in ('TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED', 'DICTATION_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION'):
             template = set_env_value(template, flag, str(speech_enabled).lower())
-        template = set_env_value(template, 'TRANSCRIPTION_PROVIDER', 'local')
+        template = set_env_value(template, 'TRANSCRIPTION_PROVIDER', 'openai')
+        template = set_env_value(template, 'TRACCAR_ENABLED', 'false')
+        template = set_env_value(template, 'TRACCAR_MODE', 'disabled')
+        template = set_env_value(template, 'MYSQL_SERVICE_ENABLED', 'false')
+        template = set_env_value(template, 'SQS_ENABLED', 'false')
+        template = set_env_value(template, 'PUSHER_ENABLED', 'false')
+        template = set_env_value(template, 'COMPOSE_PROFILES', 'operations')
+        # Runtime flags stay explicit in versioned full templates for operators,
+        # while the Deployer may compact new packages; legacy envs are not touched.
+
         visible = 'true' if path.startswith(('deploy/develop/', 'deploy/homologation/')) else 'false'
         settings = {
             'MANAGER_FEATURE_CONVERSATIONS': visible, 'MANAGER_FEATURE_MESSAGES': visible,
@@ -270,9 +297,6 @@ def generate(root):
     findhub = run_path(str(root / 'scripts/sync-findhub-deployments.py'))
     additions = findhub['generate'](root, overrides=outputs)
     outputs.update({path: content for path, content in additions.items() if path in outputs})
-    traccar = run_path(str(root / 'scripts/sync-traccar-deployments.py'))
-    additions = traccar['generate'](root, overrides=outputs)
-    outputs.update({path: content for path, content in additions.items() if path in outputs})
 
     return outputs
 
@@ -290,6 +314,12 @@ def main():
             if not args.check:
                 target.write_text(text)
     if args.check and changed:
+        for target_path in changed:
+            expected = generate(args.root)[target_path]
+            existing = (args.root / target_path).read_text() if (args.root / target_path).exists() else ''
+            lines = list(difflib.unified_diff(existing.splitlines(keepends=True), expected.splitlines(keepends=True),
+                                              fromfile=target_path, tofile=target_path + ' (generated)'))
+            print(''.join(lines[:60]))
         raise SystemExit('Operations deployment templates out of sync: ' + ', '.join(changed))
     print('Operations deployment contract: ' + ('verified' if args.check else f'{len(changed)} files synchronized'))
 

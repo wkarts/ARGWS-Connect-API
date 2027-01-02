@@ -6,6 +6,7 @@ declared in .env and every runtime bootstrap lives in its image or Compose
 entrypoint.
 """
 import argparse
+import difflib
 import importlib.util
 from pathlib import Path
 
@@ -14,16 +15,14 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 CHANNELS = ('develop', 'production')
 FULL_STACK_DEFAULTS = {
-    'COMPOSE_PROFILES': 'operations,nats,kafka,mysql,traccar',
+    'COMPOSE_PROFILES': 'operations',
     'OPERATIONS_ENABLED': 'true',
-    'NATS_ENABLED': 'true',
-    'KAFKA_ENABLED': 'true',
-    'KAFKA_AUTO_CREATE_TOPICS': 'true',
-    'MYSQL_SERVICE_ENABLED': 'true',
-    'TRACCAR_ENABLED': 'true',
-    'TRACCAR_MODE': 'internal',
-    'TRACCAR_REPLICAS': '1',
-    'FINDHUB_MIN_TRACKING_INTERVAL_SECONDS': '0',
+    'SQS_ENABLED': 'false',
+    'PUSHER_ENABLED': 'false',
+    'MYSQL_SERVICE_ENABLED': 'false',
+    'TRACCAR_ENABLED': 'false',
+    'TRACCAR_MODE': 'disabled',
+    'FINDHUB_MIN_TRACKING_INTERVAL_SECONDS': '30',
     'FINDHUB_STORE_POSITION_HISTORY': 'true',
     'SERVER_DISABLE_DOCS': 'false',
     'SERVER_DISABLE_MANAGER': 'false',
@@ -32,7 +31,7 @@ FULL_STACK_DEFAULTS = {
     'DICTATION_ENABLED': 'false',
     'MANAGER_FEATURE_TRANSCRIPTION': 'false',
     'SPEECH_GLOBAL_CONCURRENCY': '1',
-    'TRANSCRIPTION_PROVIDER': 'local',
+    'TRANSCRIPTION_PROVIDER': 'openai',
 }
 
 spec = importlib.util.spec_from_file_location('ops', ROOT / 'scripts/prepare-operations-env.py')
@@ -79,8 +78,6 @@ def overrides(channel):
         'POSTGRES_USERNAME': 'fersoft_connect',
         'MYSQL_DATABASE': database,
         'MYSQL_USERNAME': 'fersoft_connect',
-        'TRACCAR_ADMIN_EMAIL': 'suporte@fersofterp.com.br',
-        'KAFKA_BROKERS': f'kafka-{stack}:9092',
     }
     values.update(FULL_STACK_DEFAULTS)
     return values
@@ -103,20 +100,20 @@ def environment_for(channel):
         text = ops.set_value(text, key, value)
     header = (
         '# FERSOFT FULL STACK: um compose, um .env e os volumes existentes.\n'
-        '# Todos os services opcionais sao selecionados aqui; nao use arquivos auxiliares.\n'
-        '# Transcricao e ditado sao opt-in no servico nativo unico; nenhum provider depende deles.\n'
+        '# Servicos opcionais desativados por padrao; ativacao explicita sem excluir dados.\n'
+        '# Transcricao e ditado sao opt-in no servico cloud unico; nenhum provider depende deles.\n'
     )
     text = text.replace(
         '# Duas portas locais publicadas: API e Connect|API DOCs. Manager permanece em /manager.',
         '# Uma porta local publicada: API. Manager e DOCs permanecem na API.',
     )
     text = text.replace(
-        '# Para habilitar o worker local, acrescente `transcription` sem remover os perfis existentes.',
-        '# Um servico nativo opcional atende ditado e transcricao com limites de recursos.',
+        '# Para habilitar o worker cloud, acrescente `transcription` sem remover os perfis existentes.',
+        '# Um servico cloud opcional atende ditado e transcricao com limites de recursos.',
     )
     text = text.replace(
         '# O perfil transcription acompanha o develop quando a transcrição local está ligada.',
-        '# Um servico nativo opcional atende ditado e transcricao com limites de recursos.',
+        '# Um servico cloud opcional atende ditado e transcricao com limites de recursos.',
     )
     return header + text
 
@@ -129,28 +126,30 @@ instalado, os segredos, os identificadores e todos os volumes.
 
 A transcrição e o ditado agora usam somente `transcription-service-fersoft-connect-<canal>`.
 Os workers anteriores não integram mais os manifests, imagens ou dependências novas.
-O perfil `transcription` é opcional e não é incluído por padrão.
+Traccar e transcrição estão disponíveis como módulos opcionais. O Deployer
+pode sugerir ambos selecionados, mas cada operador pode desmarcá-los antes
+de gerar somente compose.yaml e .env.
+O gerenciamento de recursos é feito offline pelo Deployer ao criar ou editar
+os arquivos `compose.yaml` e `.env`, sem SSH ou controlador Docker.
+A configuração de infraestrutura permanece versionada; a ativação de serviços
+não exige nem executa comandos diretamente do Manager.
+
 Nenhum envio/recebimento, áudio, vídeo, PTT, chamada ou provider depende do ASR.
 
-A full stack mantém os perfis `operations,nats,kafka,mysql,traccar` e seus serviços.
-Para habilitar fala, acrescente `transcription` sem remover outros perfis, configure
-`SPEECH_ENABLED`, `TRANSCRIPTION_ENABLED`, `DICTATION_ENABLED` e
-`MANAGER_FEATURE_TRANSCRIPTION` explicitamente, e provisione o modelo nativo com checksum.
-Não copie o exemplo sobre um `.env` instalado. Migre o seletor de motor/modelo antes
- de habilitar. O antigo modelo Transformers não é reinterpretado como GGML.
+Os Compose iniciam PostgreSQL e operations. MySQL permanece alternativa no perfil mysql.
+O Traccar interno, Kafka, ZooKeeper e NATS foram retirados. O Find Hub permanece
+independente, com Traccar externo opcional cadastrado explicitamente.
 
-O runtime padrão é whisper.cpp/base-q5_1, CPU-only. `SPEECH_SERVICE_MEMORY=1280m`,
-`SPEECH_SERVICE_CPUS=1.00` e `SPEECH_SERVICE_TMPFS_SIZE=128m` são limites, não benchmarks.
-O modelo pode descarregar quando ocioso; `SPEECH_MODEL_KEEP_WARM` e `SPEECH_PREWARM`
-são opt-in. Uma inferência por vez atende as duas modalidades e todas as instâncias.
-O bucket de fala permanece privado e separado do bucket público de mídia.
+Para habilitar fala, selecione transcription e configure SPEECH_PROVIDER=openai
+ou google, SPEECH_MODEL, as credenciais próprias do provedor e as flags de
+transcrição/ditado. Nenhum modelo offline é baixado. A ativação pode gerar custo
+e transferir áudio ao provedor; deve ser uma decisão explícita do operador.
+A fila durável e o bucket privado de fala permanecem separados da mídia pública.
 
-Antes da atualização: interrompa novas admissões de fala, drene/cancele os jobs em
-andamento pelos contratos existentes e pare/remova apenas os containers antigos de
-transcrição/ditado do projeto correto. Não apague volumes, banco, filas nem modelos.
-Não use `down -v`. Substitua o Compose, migre somente as variáveis documentadas e
-suba o novo serviço quando o modelo e a imagem correspondente estiverem disponíveis.
-A PR não publica imagens nem altera VPS automaticamente.
+Na atualização, drene/cancele trabalhos ativos, preserve volumes e credenciais.
+Nunca use down -v, prune ou exclusão de banco. Desative os containers removidos
+somente após confirmar o projeto da stack e preparar rollback. Não copie .env de
+exemplo sobre produção. A PR não altera VPS nem executa deploy.
 
 Consulte `docs/guides/optional-transcription-service.md` para a matriz completa,
 ativação offline, limites, retirada seletiva dos containers antigos e rollback Git.
@@ -179,6 +178,13 @@ def main():
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text, encoding='utf-8')
     if args.check and changed:
+        expected = generate()
+        for relative in changed:
+            target = ROOT / relative
+            before = target.read_text(encoding='utf-8') if target.exists() else ''
+            lines = list(difflib.unified_diff(before.splitlines(keepends=True), expected[Path(relative)].splitlines(keepends=True),
+                                              fromfile=str(relative), tofile=str(relative) + ' (generated)'))
+            print(''.join(lines[:80]))
         raise SystemExit('Deploys Fersoft desatualizados: ' + ', '.join(changed))
     print('Deploys Fersoft sincronizados: ' + str(len(changed)))
 

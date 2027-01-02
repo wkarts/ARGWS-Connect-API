@@ -21,7 +21,7 @@ extern "system" {
     ) -> i32;
 }
 
-const MODULE_ORDER: &[&str] = &["operations", "nats", "kafka", "extended", "mysql", "traccar", "transcription"];
+const MODULE_ORDER: &[&str] = &["operations", "transcription", "pusher", "sqs", "mysql"];
 const SECRET_KEYS: &[&str] = &[
     "METRICS_PASSWORD",
     "POSTGRES_PASSWORD",
@@ -34,27 +34,25 @@ const SECRET_KEYS: &[&str] = &[
     "AUTHENTICATION_API_KEY",
     "OPERATIONS_INTERNAL_TOKEN",
     "FINDHUB_CREDENTIALS_KEY",
-    "TRACCAR_ADMIN_PASSWORD",
-    "TRACCAR_DATABASE_PASSWORD",
 ];
 
 const USAGE: &str = r#"Connect|API Deployer (Rust nativo)
 
 Uso:
   argws-connect-deployer list
-  argws-connect-deployer plan --flavor develop --modules operations,traccar,transcription
-  argws-connect-deployer generate --flavor develop --modules operations,traccar,transcription --output ./stack
+  argws-connect-deployer plan --flavor develop --modules operations
+  argws-connect-deployer generate --flavor develop --modules operations --output ./stack
   argws-connect-deployer validate --directory ./stack
 
 Opcoes:
-  --flavor <nome>              develop, homologation, production, canonical, dockge ou cloudpanel
-  --modules <lista>            operations,nats,kafka,extended,mysql,traccar,transcription
+  --flavor <nome>              develop, canary, homologation, production, canonical, dockge ou cloudpanel
+  --modules <lista>            operations,transcription,pusher,sqs,mysql
   --output <diretorio>         destino do compose.yaml e .env
   --directory <diretorio>      stack existente para validar
   --from-env <arquivo>         importa um .env existente sem reordenar variaveis
-  --traccar-auth <modo>        credentials (padrao) ou token
-  --traccar-token <token>      token Traccar existente; nunca a chave da API
-  --traccar-admin-email <email> email administrativo do Traccar
+  --from-compose <arquivo>     importa Compose existente sem perder volumes
+  --import-dir <pasta>         le .env e Compose locais sem SSH
+  inspect --import-dir <pasta> identifica instalacao sem revelar segredos
   --server-url <url>           sobrescreve SERVER_URL
   --docs-url <url>             sobrescreve ARGWS_CONNECT_DOCS_PUBLIC_URL
   --project-name <nome>        sobrescreve COMPOSE_PROJECT_NAME
@@ -75,6 +73,8 @@ struct Options {
     output: Option<String>,
     directory: Option<String>,
     from_env: Option<String>,
+    from_compose: Option<String>,
+    import_dir: Option<String>,
     traccar_auth: Option<String>,
     traccar_token: Option<String>,
     traccar_admin_email: Option<String>,
@@ -133,7 +133,7 @@ fn valid_name(value: &str) -> bool {
 
 fn parse_args(args: &[String]) -> Result<Options, String> {
     let command = args.first().cloned().unwrap_or_else(|| "help".to_string());
-    if !matches!(command.as_str(), "list" | "plan" | "generate" | "validate" | "help" | "--help" | "-h") {
+    if !matches!(command.as_str(), "list" | "plan" | "generate" | "validate" | "inspect" | "help" | "--help" | "-h") {
         return Err(format!("comando desconhecido: {command}\n\n{USAGE}"));
     }
     let mut options = Options {
@@ -156,6 +156,8 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
             "--output" => options.output = Some(next_value(args, &mut index, item)?),
             "--directory" => options.directory = Some(next_value(args, &mut index, item)?),
             "--from-env" => options.from_env = Some(next_value(args, &mut index, item)?),
+            "--from-compose" => options.from_compose = Some(next_value(args, &mut index, item)?),
+            "--import-dir" => options.import_dir = Some(next_value(args, &mut index, item)?),
             "--traccar-auth" => options.traccar_auth = Some(next_value(args, &mut index, item)?),
             "--traccar-token" => options.traccar_token = Some(next_value(args, &mut index, item)?),
             "--traccar-admin-email" => options.traccar_admin_email = Some(next_value(args, &mut index, item)?),
@@ -341,10 +343,6 @@ fn parse_modules(raw: Option<&str>) -> Result<Vec<String>, String> {
         }
         selected.insert(module);
     }
-    if selected.contains("extended") {
-        selected.insert("nats".to_string());
-        selected.insert("kafka".to_string());
-    }
     Ok(MODULE_ORDER
         .iter()
         .filter(|module| selected.contains(**module))
@@ -355,7 +353,7 @@ fn parse_modules(raw: Option<&str>) -> Result<Vec<String>, String> {
 fn compose_profiles(modules: &[String]) -> String {
     let mut profiles = Vec::new();
     for module in MODULE_ORDER {
-        if *module != "extended" && modules.iter().any(|item| item == *module) {
+        if !["extended", "pusher", "sqs"].contains(module) && modules.iter().any(|item| item == *module) {
             profiles.push((*module).to_string());
         }
     }
@@ -382,26 +380,118 @@ fn template(flavor: &str) -> Result<(&'static str, &'static str, &'static str), 
         })
 }
 
+/// Fresh deployments are concise. Imported .env keeps every existing secret
+/// and unknown parameter so rollback remains possible.
+fn compact_new_env(env_text: String, options: &Options) -> String {
+    if options.from_env.is_some() || options.import_dir.is_some() {
+        return env_text;
+    }
+    let optional_off = [
+        "PUSHER_ENABLED", "SQS_ENABLED", "NATS_ENABLED", "KAFKA_ENABLED",
+        "MYSQL_SERVICE_ENABLED", "KAFKA_AUTO_CREATE_TOPICS",
+        "TRANSCRIPTION_ENABLED", "SPEECH_ENABLED", "DICTATION_ENABLED", "MANAGER_FEATURE_TRANSCRIPTION",
+    ];
+    let explicit: HashSet<&str> = options.sets.iter().filter_map(|line| line.split_once('=').map(|(k, _)| k)).collect();
+    let filtered = env_text.lines().filter(|line| {
+        let Some((key,value)) = line.split_once('=') else { return true };
+        if explicit.contains(key) { return true }
+        if key.starts_with("SERVICE_CONTROL_") { return false }
+        !(optional_off.contains(&key) && value == "false")
+    }).collect::<Vec<_>>().join("\n");
+    if env_text.ends_with('\n') { filtered + "\n" } else { filtered }
+}
+
+fn detect_flavor(env_text: &str) -> Option<&'static str> {
+    let env = parse_env(env_text);
+    let project = env.get("COMPOSE_PROJECT_NAME").to_lowercase();
+    let server_url = env.get("SERVER_URL").to_lowercase();
+    let image = env.get("ARGWS_CONNECT_API_IMAGE");
+    if project.contains("canary") || server_url.contains("canary.") { return Some("canary") }
+    if project.contains("homolog") { return Some("homologation") }
+    if project.contains("canonical") || image.split(':').next_back().is_some_and(|tag|
+        tag.split('.').count() == 3 && tag.chars().next().is_some_and(|c| c.is_ascii_digit()))
+    { return Some("canonical") }
+    if project.contains("develop") || server_url.contains("d.api.connect.") { return Some("develop") }
+    if project.contains("production") || project.contains("fersoft") || server_url.contains("api.connect.")
+    { return Some("production") }
+    None
+}
+
+fn imported_compose_file(directory: &Path) -> Result<PathBuf, String> {
+    let paths = ["compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"]
+        .iter().map(|name| directory.join(name))
+        .filter(|candidate| candidate.is_file())
+        .collect::<Vec<_>>();
+    if paths.len() != 1 { return Err("A pasta deve conter exatamente um Compose reconhecido.".into()) }
+    Ok(paths[0].clone())
+}
+
+fn without_retired_controller(compose: String) -> String {
+    let mut lines = compose.lines().map(|line| line.to_string()).collect::<Vec<_>>();
+    if let Some(start) = lines.iter().position(|line|
+        line.starts_with("  service-control") && line.ends_with(':') && !line.starts_with("    ")) {
+        let stop = (start + 1..lines.len()).find(|&index| {
+            let line = lines[index].as_str();
+            (line.starts_with("  ") && !line.starts_with("    ") && line.ends_with(':')
+              && !line.starts_with("  #"))
+             || (!line.starts_with(' ') && line.ends_with(':'))
+        }).unwrap_or(lines.len());
+        lines.drain(start..stop);
+    }
+    lines.retain(|line| !line.trim_start().starts_with("SERVICE_CONTROL_URL:")
+        && !line.trim_start().starts_with("SERVICE_CONTROL_TOKEN:"));
+    let mut result = lines.join("\n");
+    if compose.ends_with('\n') { result.push('\n') }
+    result
+}
+
 fn build(options: &Options) -> Result<BuildResult, String> {
-    let flavor = options.flavor.clone().unwrap_or_else(|| "develop".to_string());
-    let (channel, compose, template_env) = template(&flavor)?;
-    let env_text = match &options.from_env {
-        Some(path) => fs::read_to_string(path).map_err(|error| format!("nao foi possivel ler {path}: {error}"))?,
-        None => template_env.to_string(),
+    let import_dir = options.import_dir.as_deref().map(PathBuf::from);
+    let env_source = options.from_env.as_ref().map(PathBuf::from)
+        .or_else(|| import_dir.as_ref().map(|dir| dir.join(".env")));
+    let compose_source = if let Some(file) = &options.from_compose {
+        Some(PathBuf::from(file))
+    } else if let Some(directory) = import_dir.as_deref() {
+        Some(imported_compose_file(directory)?)
+    } else {
+        None
     };
+    if compose_source.is_some() && env_source.is_none() {
+        return Err("Importar Compose exige --from-env ou --import-dir".into());
+    }
+    let imported_env = env_source.as_deref()
+        .map(fs::read_to_string).transpose()
+        .map_err(|error| format!("nao foi possivel importar .env: {error}"))?;
+    let flavor = options.flavor.clone()
+        .or_else(|| imported_env.as_deref().and_then(detect_flavor).map(str::to_owned))
+        .or_else(|| if imported_env.is_none() { Some("develop".to_owned()) } else { None })
+        .ok_or("Nao foi possivel identificar o flavor da instalacao; informe --flavor")?;
+    let (channel, template_compose, template_env) = template(&flavor)?;
+    let env_text = imported_env.unwrap_or_else(|| template_env.to_owned());
+    let compose = match compose_source {
+        Some(source) => without_retired_controller(fs::read_to_string(&source)
+            .map_err(|error| format!("nao foi possivel ler Compose {}: {error}",source.display()))?),
+        None => template_compose.to_owned(),
+    };
+    let imported = options.from_env.is_some() || import_dir.is_some() || options.from_compose.is_some();
     let mut values = parse_env(&env_text);
-    let selected_profiles = values.get("COMPOSE_PROFILES");
-    let modules = parse_modules(options.modules.as_deref().or(Some(selected_profiles.as_str())))?;
+    let selected_profiles = [
+        values.get("COMPOSE_PROFILES"),
+        if values.get("PUSHER_ENABLED") == "true" { "pusher".into() } else { String::new() },
+        if values.get("SQS_ENABLED") == "true" { "sqs".into() } else { String::new() },
+    ].into_iter().filter(|value| !value.is_empty()).collect::<Vec<_>>().join(",");
+    let recommended = "operations";
+    let modules = parse_modules(options.modules.as_deref().or(Some(
+        if imported { selected_profiles.as_str() } else { recommended }
+    )))?;
     let profiles = compose_profiles(&modules);
     let mut generated = Vec::new();
 
     values.set("COMPOSE_PROFILES", profiles.clone());
     values.set("OPERATIONS_ENABLED", if modules.iter().any(|item| item == "operations") { "true" } else { "false" });
-    values.set("NATS_ENABLED", if modules.iter().any(|item| item == "nats") { "true" } else { "false" });
-    values.set("KAFKA_ENABLED", if modules.iter().any(|item| item == "kafka") { "true" } else { "false" });
     values.set("MYSQL_SERVICE_ENABLED", if modules.iter().any(|item| item == "mysql") { "true" } else { "false" });
-    values.set("TRACCAR_ENABLED", if modules.iter().any(|item| item == "traccar") { "true" } else { "false" });
-    values.set("TRACCAR_MODE", if modules.iter().any(|item| item == "traccar") { "internal" } else { "disabled" });
+    values.set("PUSHER_ENABLED", if modules.iter().any(|item| item == "pusher") { "true" } else { "false" });
+    values.set("SQS_ENABLED", if modules.iter().any(|item| item == "sqs") { "true" } else { "false" });
     let transcription = modules.iter().any(|item| item == "transcription");
     for key in ["TRANSCRIPTION_ENABLED", "SPEECH_ENABLED", "MANAGER_FEATURE_TRANSCRIPTION", "DICTATION_ENABLED"] {
         let previous = values.get(key);
@@ -412,7 +502,15 @@ fn build(options: &Options) -> Result<BuildResult, String> {
     }
     // Only the optional native service is emitted; discard old executor tuning.
     let obsolete = ["SPEECH_WORKER_MODE", "SPEECH_WORKER_CONCURRENCY", "TRANSCRIPTION_WORKER_CONCURRENCY", "SPEECH_TRANSCRIPTION_REPLICAS", "SPEECH_DICTATION_REPLICAS", "DICTATION_WORKER_CONCURRENCY", "ARGWS_CONNECT_TRANSCRIPTION_WORKER_IMAGE", "SPEECH_WORKER_MEMORY", "SPEECH_WORKER_CPUS", "TRANSCRIPTION_WORKER_MEMORY", "TRANSCRIPTION_WORKER_CPUS", "TRANSCRIPTION_WORKER_TMPFS_SIZE", "SPEECH_SYNC_MODEL_CACHE", "TRANSCRIPTION_MODEL_STORAGE_PREFIX", "TRANSCRIPTION_MODEL_CACHE_DIR"];
-    values.entries.retain(|(key, _)| !obsolete.contains(&key.as_str()));
+    if !imported {
+        values.entries.retain(|(key, _)| {
+            !obsolete.contains(&key.as_str())
+                || options
+                    .sets
+                    .iter()
+                    .any(|value| value.starts_with(&format!("{key}=")))
+        });
+    }
     // Preserve a custom private bucket; empty delegates to the runtime default.
     let speech_bucket = values.get("SPEECH_S3_BUCKET_NAME");
     values.set("SPEECH_S3_BUCKET_NAME", speech_bucket);
@@ -428,7 +526,6 @@ fn build(options: &Options) -> Result<BuildResult, String> {
     if let Some(value) = &options.traccar_admin_email {
         values.set("TRACCAR_ADMIN_EMAIL", value.clone());
     }
-
     shared_secret(&mut values, &["S3_SECRET_KEY", "MINIO_ROOT_PASSWORD"], &mut generated)?;
     shared_secret(&mut values, &["POSTGRES_PASSWORD"], &mut generated)?;
     shared_secret(&mut values, &["REDIS_PASSWORD"], &mut generated)?;
@@ -447,39 +544,16 @@ fn build(options: &Options) -> Result<BuildResult, String> {
         }
     }
 
-    let traccar_auth = options.traccar_auth.as_deref().unwrap_or("credentials");
-    if !matches!(traccar_auth, "credentials" | "token") {
-        return Err("--traccar-auth deve ser credentials ou token".to_string());
-    }
     if modules.iter().any(|item| item == "operations") && is_placeholder(&values.get("OPERATIONS_INTERNAL_TOKEN")) {
         values.set("OPERATIONS_INTERNAL_TOKEN", secret()?);
         mark_generated(&mut generated, "OPERATIONS_INTERNAL_TOKEN");
     }
-    if modules.iter().any(|item| item == "traccar") {
-        for key in ["TRACCAR_ADMIN_PASSWORD", "TRACCAR_DATABASE_PASSWORD"] {
-            if is_placeholder(&values.get(key)) {
-                values.set(key, secret()?);
-                mark_generated(&mut generated, key);
-            }
-        }
-        if traccar_auth == "credentials" {
-            values.set("TRACCAR_TOKEN", "");
-        } else {
-            let token = options
-                .traccar_token
-                .clone()
-                .filter(|value| !value.is_empty())
-                .unwrap_or_else(|| values.get("TRACCAR_TOKEN"));
-            if token.is_empty() {
-                return Err("modo token exige --traccar-token ou TRACCAR_TOKEN no .env importado".to_string());
-            }
-            if token == values.get("AUTHENTICATION_API_KEY") {
-                return Err("TRACCAR_TOKEN nao pode ser igual a AUTHENTICATION_API_KEY; sao credenciais diferentes".to_string());
-            }
-            values.set("TRACCAR_TOKEN", token);
-        }
-    } else {
-        values.set("TRACCAR_TOKEN", "");
+    if values.get("TRACCAR_MODE") == "internal" {
+        values.set("TRACCAR_MODE", "disabled");
+        values.set("TRACCAR_ENABLED", "false");
+    }
+    if options.traccar_auth.is_some() || options.traccar_token.is_some() || options.traccar_admin_email.is_some() {
+        return Err("Traccar interno removido; configure servidor externo via --set.".to_string());
     }
 
     let postgres_password = values.get("POSTGRES_PASSWORD");
@@ -499,33 +573,33 @@ fn build(options: &Options) -> Result<BuildResult, String> {
         values.set(key, value.to_string());
     }
 
-    if modules.iter().any(|item| item == "traccar") && traccar_auth == "credentials" && !values.get("TRACCAR_TOKEN").is_empty() {
-        return Err("TRACCAR_TOKEN esta preenchido, mas o modo credentials foi escolhido; use --traccar-auth token para importar um token existente".to_string());
+    if !imported {
+        values.entries.retain(|(key, _)| {
+            !obsolete.contains(&key.as_str())
+                || options
+                    .sets
+                    .iter()
+                    .any(|value| value.starts_with(&format!("{key}=")))
+        });
     }
-    if modules.iter().any(|item| item == "traccar") && traccar_auth == "token" && values.get("TRACCAR_TOKEN").is_empty() {
-        return Err("modo token exige um TRACCAR_TOKEN valido".to_string());
-    }
-    if modules.iter().any(|item| item == "traccar")
-        && values.get("TRACCAR_TOKEN") == values.get("AUTHENTICATION_API_KEY")
-        && !values.get("TRACCAR_TOKEN").is_empty()
-    {
-        return Err("TRACCAR_TOKEN nao pode reutilizar AUTHENTICATION_API_KEY; sao credenciais diferentes".to_string());
-    }
-
-    values.entries.retain(|(key, _)| !obsolete.contains(&key.as_str()));
-    let mut clean_env = env_text.lines().filter(|line| !obsolete.contains(&line.trim().split('=').next().unwrap_or(""))).collect::<Vec<_>>().join("\n");
-    if env_text.ends_with('\n') { clean_env.push('\n'); }
-    let final_env = set_env(&clean_env, &values);
-    validate(compose, &final_env, &modules, &flavor)?;
+    let mut clean_env = if imported {
+        env_text.clone()
+    } else {
+        env_text.lines().filter(|line| !obsolete.contains(&line.trim().split('=').next().unwrap_or(""))).collect::<Vec<_>>().join("\n")
+    };
+    if !imported && env_text.ends_with('\n') { clean_env.push('\n'); }
+    let final_env = compact_new_env(set_env(&clean_env, &values), options);
+    let generated_compose = compose;
+    validate(&generated_compose, &final_env, &modules, &flavor)?;
     Ok(BuildResult {
         flavor,
         channel: channel.to_string(),
         modules,
         profiles,
-        compose: compose.to_string(),
+        compose: generated_compose,
         env: final_env,
         generated_secrets: generated,
-        traccar_authentication: if values.get("TRACCAR_TOKEN").is_empty() { "credentials" } else { "token" }.to_string(),
+        traccar_authentication: if values.get("TRACCAR_MODE") == "external" { "external" } else { "disabled" }.to_string(),
     })
 }
 
@@ -561,9 +635,6 @@ fn validate(compose: &str, env_text: &str, modules: &[String], flavor: &str) -> 
     if modules.iter().any(|item| item == "operations") {
         required.push("OPERATIONS_INTERNAL_TOKEN");
     }
-    if modules.iter().any(|item| item == "traccar") {
-        required.extend(["TRACCAR_ADMIN_PASSWORD", "TRACCAR_DATABASE_PASSWORD"]);
-    }
     let mut errors = Vec::new();
     for key in required {
         if is_placeholder(&values.get(key)) {
@@ -571,15 +642,14 @@ fn validate(compose: &str, env_text: &str, modules: &[String], flavor: &str) -> 
         }
     }
     let traccar_token = values.get("TRACCAR_TOKEN");
-    if values.get("TRACCAR_ENABLED") == "true"
-        && values.get("TRACCAR_MODE") == "internal"
-        && !traccar_token.is_empty()
-        && traccar_token == values.get("AUTHENTICATION_API_KEY")
-    {
-        errors.push("TRACCAR_TOKEN nao pode reutilizar AUTHENTICATION_API_KEY".to_string());
+    if values.get("TRACCAR_ENABLED") == "true" && (values.get("TRACCAR_MODE") != "external" || traccar_token.is_empty() || traccar_token == values.get("AUTHENTICATION_API_KEY")) {
+        errors.push("Traccar exige servidor externo e token exclusivo.".to_string());
     }
-    if modules.iter().any(|item| item == "traccar") && !compose.to_ascii_lowercase().contains("traccar") {
-        errors.push("compose nao contem o servico Traccar".to_string());
+    if compose.lines().any(|line| {
+        let Some(name)=line.strip_prefix("  ").and_then(|v|v.strip_suffix(':')) else { return false; };
+        ["nats","kafka","zookeeper","traccar"].iter().any(|prefix|name==*prefix || name.starts_with(&format!("{prefix}-")))
+    }) {
+        errors.push("Compose legado contém serviços retirados; use template atual, preserve os volumes.".to_string());
     }
     if !has_compose_services(compose) {
         errors.push("compose.yaml nao contem services".to_string());
@@ -717,6 +787,7 @@ fn validate_directory(options: &Options) -> Result<(), String> {
 /// also available through the CLI `list` command.
 pub const GUI_FLAVORS: &[&str] = &[
     "develop",
+    "canary",
     "homologation",
     "production",
     "canonical",
@@ -725,7 +796,7 @@ pub const GUI_FLAVORS: &[&str] = &[
 ];
 
 /// Optional Compose profiles accepted by both deployer frontends.
-pub const GUI_MODULES: &[&str] = &["operations", "nats", "kafka", "extended", "mysql", "traccar", "transcription"];
+pub const GUI_MODULES: &[&str] = &["operations", "transcription", "pusher", "sqs", "mysql"];
 
 #[derive(Clone, Debug)]
 pub struct GuiGenerateRequest {
@@ -733,9 +804,11 @@ pub struct GuiGenerateRequest {
     pub modules: Vec<String>,
     pub output: PathBuf,
     pub from_env: Option<PathBuf>,
+    pub import_dir: Option<PathBuf>,
     pub traccar_auth: String,
     pub traccar_token: String,
     pub traccar_admin_email: String,
+    pub traccar_dedicated: bool,
     pub server_url: String,
     pub docs_url: String,
     pub project_name: String,
@@ -753,33 +826,72 @@ pub struct GuiSummary {
     pub generated_secrets: Vec<String>,
 }
 
+/// Identifies a local deployment without exposing its credentials or contacting
+/// any server. The GUI may populate its checkboxes from these verified flags.
+#[derive(Clone, Debug)]
+pub struct GuiInstallation {
+    pub flavor: String,
+    pub project: String,
+    pub modules: Vec<String>,
+    pub database_provider: String,
+    pub public_url: String,
+    pub reused_secrets: usize,
+    pub has_traccar_token: bool,
+    pub traccar_database_mode: String,
+}
+
+pub fn gui_inspect(directory: impl AsRef<Path>) -> Result<GuiInstallation, String> {
+    let directory = directory.as_ref();
+    imported_compose_file(directory)?;
+    let text = fs::read_to_string(directory.join(".env"))
+        .map_err(|error| format!("Nao foi possivel ler .env: {error}"))?;
+    let vars = parse_env(&text);
+    let flavor = detect_flavor(&text)
+        .ok_or("Tipo de instalacao desconhecido. Escolha flavor manualmente.")?;
+    let selection = [
+        vars.get("COMPOSE_PROFILES"),
+        if vars.get("PUSHER_ENABLED") == "true" { "pusher".into() } else { String::new() },
+        if vars.get("SQS_ENABLED") == "true" { "sqs".into() } else { String::new() },
+    ].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(",");
+    Ok(GuiInstallation {
+        flavor: flavor.to_string(),
+        project: vars.get("COMPOSE_PROJECT_NAME"),
+        modules: parse_modules(Some(&selection))?,
+        database_provider: { let x = vars.get("DATABASE_PROVIDER"); if x.is_empty() { "postgresql".to_string() } else { x } },
+        public_url: vars.get("SERVER_URL"),
+        reused_secrets: SECRET_KEYS.iter().filter(|key| !is_placeholder(&vars.get(key))).count(),
+        has_traccar_token: !vars.get("TRACCAR_TOKEN").is_empty(),
+        traccar_database_mode: { let x = vars.get("TRACCAR_DATABASE_MODE"); if x.is_empty() { "dedicated".to_string() } else { x } },
+    })
+}
+
 /// Prepare a stack through the same validated core used by the CLI, without
 /// invoking a shell or requiring Node.js on the operator's machine.
 pub fn gui_generate(request: GuiGenerateRequest) -> Result<GuiSummary, String> {
     let modules = if request.modules.is_empty() {
-        "operations".to_string()
+        "none".to_string()
     } else {
         request.modules.join(",")
     };
     let options = Options {
         command: "generate".to_string(),
-        flavor: Some(request.flavor),
+        flavor: (!request.flavor.is_empty()).then_some(request.flavor),
         modules: Some(modules),
         output: Some(request.output.to_string_lossy().into_owned()),
         directory: None,
         from_env: request.from_env.map(|path| path.to_string_lossy().into_owned()),
-        traccar_auth: Some(if request.traccar_auth.is_empty() {
-            "credentials".to_string()
-        } else {
-            request.traccar_auth
-        }),
+        from_compose: None,
+        import_dir: request.import_dir.map(|path| path.to_string_lossy().into_owned()),
+        traccar_auth: (!request.traccar_auth.is_empty()).then_some(request.traccar_auth),
         traccar_token: (!request.traccar_token.is_empty()).then_some(request.traccar_token),
         traccar_admin_email: (!request.traccar_admin_email.is_empty())
             .then_some(request.traccar_admin_email),
         server_url: (!request.server_url.is_empty()).then_some(request.server_url),
         docs_url: (!request.docs_url.is_empty()).then_some(request.docs_url),
         project_name: (!request.project_name.is_empty()).then_some(request.project_name),
-        sets: Vec::new(),
+        sets: if request.traccar_dedicated && request.modules.iter().any(|name| name == "traccar") {
+            vec!["TRACCAR_DATABASE_MODE=dedicated".to_string()]
+        } else { Vec::new() },
         force: request.force,
         json: false,
     };
@@ -814,11 +926,29 @@ fn run(options: Options) -> Result<(), String> {
             Ok(())
         }
         "list" => {
-            println!("develop\nhomologation\nproduction\ncanonical\ndockge\ncloudpanel");
+            println!("develop\ncanary\nhomologation\nproduction\ncanonical\ndockge\ncloudpanel");
             println!("modulos: {}", MODULE_ORDER.join(", "));
             Ok(())
         }
         "validate" => validate_directory(&options),
+        "inspect" => {
+            let directory = options.import_dir.as_deref()
+                .or(options.directory.as_deref())
+                .ok_or("inspect exige --import-dir ou --directory")?;
+            let result = gui_inspect(directory)?;
+            if options.json {
+                println!("{{\"flavor\":{},\"project\":{},\"databaseProvider\":{},\"modules\":{},\"reusedSecrets\":{},\"requiresSSH\":false}}",
+                    json_quote(&result.flavor), json_quote(&result.project),
+                    json_quote(&result.database_provider), json_array(&result.modules),
+                    result.reused_secrets);
+            } else {
+                println!("Instalacao: {} / {}", result.flavor,result.project);
+                println!("Banco: {} | Modulos: {}",result.database_provider,result.modules.join(", "));
+                println!("Credenciais existentes reutilizaveis: {}",result.reused_secrets);
+                println!("Arquivos: compose.yaml e .env | SSH: nao");
+            }
+            Ok(())
+        },
         "plan" | "generate" => {
             let result = build(&options)?;
             if options.command == "generate" {
@@ -846,9 +976,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extended_enables_nats_and_kafka() {
-        assert_eq!(parse_modules(Some("extended")).unwrap(), ["nats", "kafka", "extended"]);
-        assert_eq!(compose_profiles(&["nats".to_string(), "kafka".to_string(), "extended".to_string()]), "nats,kafka,extended");
+    fn retired_modules_are_rejected() {
+        for module in ["extended","nats","kafka","traccar"] { assert!(parse_modules(Some(module)).is_err()); }
+        assert_eq!(parse_modules(Some("operations,mysql")).unwrap(), ["operations","mysql"]);
     }
 
     #[test]
@@ -867,29 +997,61 @@ mod tests {
     }
 
     #[test]
-    fn develop_template_builds_with_traccar() {
-        let result = build(&Options { flavor: Some("develop".to_string()), modules: Some("operations,traccar".to_string()), ..Options::default() }).unwrap();
-        let values = parse_env(&result.env);
-        assert_eq!(values.get("COMPOSE_PROFILES"), "operations,traccar");
-        assert_eq!(values.get("TRACCAR_MODE"), "internal");
-        assert!(values.get("TRACCAR_TOKEN").is_empty());
-        assert!(!values.get("TRACCAR_ADMIN_PASSWORD").is_empty());
-        assert!(!values.get("TRACCAR_DATABASE_PASSWORD").is_empty());
+    fn develop_template_rejects_internal_traccar() {
+        assert!(build(&Options { flavor: Some("develop".to_string()), modules: Some("operations,traccar".to_string()), ..Options::default() }).is_err());
     }
 
     #[test]
-    fn production_speech_is_opt_in() {
+    fn default_installations_use_core_without_controller() {
+        let result = build(&Options { flavor: Some("canary".to_string()), ..Options::default() }).unwrap();
+        let values = parse_env(&result.env);
+        assert_eq!(values.get("COMPOSE_PROFILES"), "operations");
+        assert_eq!(values.get("MYSQL_SERVICE_ENABLED"), "");
+        assert_ne!(values.get("TRACCAR_ENABLED"), "true");
+        assert_ne!(values.get("SPEECH_ENABLED"), "true");
+        assert_eq!(values.get("SQS_ENABLED"), "");
+        assert_eq!(values.get("PUSHER_ENABLED"), "");
+        assert!(!result.compose.contains("service-control-"));
+        assert!(!result.compose.contains("/var/run/docker.sock"));
+        assert_eq!(values.get("COMPOSE_PROJECT_NAME"), "argws-connect-canary");
+        assert_eq!(values.get("ARGWS_CONNECT_API_HOST_PORT"), "38084");
+    }
+
+    #[test]
+    fn manager_default_is_compact_with_no_internal_traccar_credentials() {
+        let result = build(&Options { flavor: Some("production".to_string()), ..Options::default() }).unwrap();
+        let values = parse_env(&result.env);
+        for key in ["PUSHER_ENABLED", "SQS_ENABLED", "NATS_ENABLED", "KAFKA_ENABLED",
+                    "MYSQL_SERVICE_ENABLED", "SERVICE_CONTROL_TOKEN"] {
+            assert_eq!(values.get(key), "", "unexpected env key: {key}");
+        }
+        assert_eq!(values.get("DATABASE_PROVIDER"), "postgresql");
+        assert_ne!(values.get("TRACCAR_ENABLED"), "true");
+        assert_eq!(values.get("TRACCAR_DATABASE_MODE"), "");
+        assert_eq!(values.get("TRACCAR_DATABASE_PASSWORD"), "");
+        assert_eq!(values.get("TRACCAR_ADMIN_PASSWORD"), "");
+    }
+
+    #[test]
+    fn production_speech_follows_selected_modules() {
         let result = build(&Options { flavor: Some("production".to_string()), ..Options::default() }).unwrap();
         let values = parse_env(&result.env);
         assert_eq!(values.get("COMPOSE_PROFILES"), "operations");
-        assert_eq!(values.get("SPEECH_ENABLED"), "false");
-        assert_eq!(values.get("TRANSCRIPTION_ENABLED"), "false");
-        assert_eq!(values.get("DICTATION_ENABLED"), "false");
+        assert_ne!(values.get("SPEECH_ENABLED"), "true");
+        assert_ne!(values.get("TRANSCRIPTION_ENABLED"), "true");
+        assert_ne!(values.get("DICTATION_ENABLED"), "true");
         assert_eq!(values.get("SPEECH_WORKER_MODE"), "");
         assert!(values.entries.iter().any(|(key, value)| key == "SPEECH_S3_BUCKET_NAME" && value.is_empty()));
         let enabled = build(&Options { flavor: Some("production".to_string()), modules: Some("transcription".to_string()), ..Options::default() }).unwrap();
         let enabled_values = parse_env(&enabled.env);
         assert_eq!(enabled_values.get("SPEECH_ENABLED"), "true");
         assert_eq!(enabled_values.get("DICTATION_ENABLED"), "true");
+        let disabled = build(&Options { flavor: Some("production".to_string()), modules: Some("operations".to_string()), ..Options::default() }).unwrap();
+        let disabled_values = parse_env(&disabled.env);
+        assert_eq!(disabled_values.get("COMPOSE_PROFILES"), "operations");
+        assert_eq!(disabled_values.get("TRACCAR_ENABLED"), "false");
+        for key in ["SPEECH_ENABLED", "TRANSCRIPTION_ENABLED", "DICTATION_ENABLED", "MANAGER_FEATURE_TRANSCRIPTION"] {
+            assert_eq!(disabled_values.get(key), "", "disabled service flag should be omitted from concise new .env: {key}");
+        }
     }
 }

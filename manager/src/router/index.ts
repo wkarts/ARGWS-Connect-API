@@ -7,7 +7,6 @@ import { findHubPath, isFindHub } from '@/services/findhub-channel'
 const routes = [
   { path: '/findhub', component: () => import('@/views/findhub/FindHubAccountsView.vue'), meta: { permission: 'instances.read', channel: 'findhub' } },
   { path: '/findhub/:id/:section(conta|dispositivos|mapa|configuracao|historico|integracoes|protocol-lab|eventos)?', component: () => import('@/views/FindHubView.vue'), meta: { permission: 'instances.read', channel: 'findhub' } },
-  { path: '/traccar', component: () => import('@/views/TraccarView.vue'), meta: { permission: 'instances.read', feature: 'traccar' } },
   { path: '/armazenamento', component: () => import('@/views/StorageView.vue'), meta: { permission: 'audit.read', feature: 'storage' } },
   { path: '/transcricoes', component: () => import('@/views/TranscriptionsView.vue'), meta: { permission: 'audit.read', feature: 'transcription' } },
   { path: '/login', component: () => import('@/views/auth/LoginView.vue'), meta: { public: true } },

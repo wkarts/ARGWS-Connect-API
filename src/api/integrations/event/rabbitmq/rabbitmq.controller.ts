@@ -160,6 +160,7 @@ export class RabbitmqController extends EventController implements EventControll
   }
 
   private scheduleReconnect(): void {
+    if (!this.status) return;
     if (this.reconnectAttempts >= this.maxReconnectAttempts) {
       this.logger.error(
         `Maximum reconnect attempts (${this.maxReconnectAttempts}) reached. Stopping reconnection attempts.`,

@@ -25,10 +25,10 @@ Com o binário CLI Windows baixado da pré-release `connect-api-develop` ou de u
 .\argws-connect-deployer-win-x64.exe list
 .\argws-connect-deployer-win-x64.exe plan `
   --flavor develop `
-  --modules operations,traccar
+  --modules operations
 .\argws-connect-deployer-win-x64.exe generate `
   --flavor develop `
-  --modules operations,traccar `
+  --modules operations `
   --output .\out\argws-connect-develop
 .\argws-connect-deployer-win-x64.exe validate `
   --directory ./out/argws-connect-develop
@@ -38,35 +38,11 @@ Os mesmos comandos funcionam no `index.cjs` apenas para testes de compatibilidad
 
 Para operadores que preferem a interface gráfica, abra
 `argws-connect-deployer-gui-win-x64.exe`. Escolha o flavor, módulos, pasta de
-saída e modo de autenticação do Traccar; depois use **Preparar stack** e
+saída e módulos opcionais; depois use **Preparar stack** e
 **Validar pasta**. O modo seguro não substitui arquivos existentes sem marcar
 explicitamente a opção de substituição.
 
-`--modules` aceita `operations`, `nats`, `kafka`, `extended`, `mysql` e `traccar`. `extended` habilita NATS e Kafka; para uma stack somente com a infraestrutura base use `--modules none`.
-
-Flavors disponíveis: `develop`, `homologation`, `production`, `canonical`, `dockge` e `cloudpanel`. Cada flavor usa o par oficial de template já versionado em `deploy/`.
-
-## Traccar: regra que evita o incidente
-
-O modo padrão é `--traccar-auth credentials`. Nesse modo o gerador:
-
-- deixa `TRACCAR_TOKEN` vazio;
-- gera `TRACCAR_ADMIN_PASSWORD` e `TRACCAR_DATABASE_PASSWORD` separadamente quando são placeholders;
-- mantém a autenticação administrativa interna;
-- recusa uma chave de API reutilizada como token Traccar.
-
-Para importar deliberadamente um token existente, use explicitamente:
-
-```powershell
-.\argws-connect-deployer-win-x64.exe generate `
-  --flavor develop `
-  --modules operations,traccar `
-  --traccar-auth token `
-  --traccar-token TOKEN_QUE_FOI_EMITIDO_PELO_TRACCAR `
-  --output .\out\argws-connect-develop
-```
-
-`AUTHENTICATION_API_KEY` e `TRACCAR_TOKEN` são credenciais diferentes. O gerador falha se forem iguais.
+`--modules` aceita `operations`, `transcription`, `pusher`, `sqs` e `mysql`. Para base mínima use `--modules none`. A configuração cloud e Traccar externo ficam no .env privado; credenciais próprias nunca são geradas como chave da API. Não há módulos Kafka/NATS/ZooKeeper ou Traccar interno.
 
 ## Importar uma stack existente
 
@@ -76,7 +52,7 @@ Para preservar variáveis, comentários e credenciais existentes, passe o `.env`
 .\argws-connect-deployer-win-x64.exe generate `
   --flavor develop `
   --from-env C:\caminho\para\.env `
-  --modules operations,traccar `
+  --modules operations `
   --output .\out\argws-connect-develop
 ```
 

@@ -1,5 +1,5 @@
 // Interface Win32 nativa em Rust, sem WebView, Node.js, instalador auxiliar ou runtime externo.
-use argws_connect_deployer::{gui_generate, gui_validate, GuiGenerateRequest};
+use argws_connect_deployer::{gui_generate, gui_inspect, gui_validate, GuiGenerateRequest};
 use std::{
     ffi::c_void,
     path::PathBuf,
@@ -149,8 +149,8 @@ const ID_PREPARE: i32 = 100;
 const ID_VALIDATE: i32 = 101;
 const ID_OPEN: i32 = 102;
 const ID_BROWSE: i32 = 103;
-const ID_CREDENTIALS: i32 = 110;
-const ID_TOKEN_MODE: i32 = 111;
+const ID_BROWSE_IMPORT: i32 = 104;
+const ID_READ_IMPORT: i32 = 105;
 const ID_FORCE: i32 = 112;
 
 const ID_FLAVOR: i32 = 200;
@@ -159,15 +159,13 @@ const ID_FROM_ENV: i32 = 202;
 const ID_SERVER_URL: i32 = 203;
 const ID_DOCS_URL: i32 = 204;
 const ID_PROJECT_NAME: i32 = 205;
-const ID_TOKEN: i32 = 206;
+const ID_IMPORT_DIR: i32 = 207;
 
 const ID_OPERATIONS: i32 = 300;
-const ID_NATS: i32 = 301;
-const ID_KAFKA: i32 = 302;
-const ID_EXTENDED: i32 = 303;
 const ID_MYSQL: i32 = 304;
-const ID_TRACCAR: i32 = 305;
 const ID_TRANSCRIPTION: i32 = 306;
+const ID_PUSHER: i32 = 307;
+const ID_SQS: i32 = 308;
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
@@ -375,6 +373,61 @@ unsafe fn choose_output(hwnd: H) -> Result<(), String> {
     result
 }
 
+unsafe fn choose_import(hwnd: H) -> Result<(), String> {
+    let mut display = [0u16; 260];
+    let title = wide("Selecione a pasta local com compose.yaml e .env");
+    let mut info = BrowseInfo {
+        owner: hwnd,
+        root: null_mut(),
+        display_name: display.as_mut_ptr(),
+        title: title.as_ptr(),
+        flags: 0x0041,
+        callback: None,
+        data: 0,
+        image: 0,
+    };
+    let item = SHBrowseForFolderW(&mut info);
+    if item.is_null() {
+        return Ok(());
+    }
+    let mut path = [0u16; 32768];
+    let result = if SHGetPathFromIDListW(item, path.as_mut_ptr()) != 0 {
+        let length = path.iter().position(|value| *value == 0).unwrap_or(path.len());
+        let value = String::from_utf16_lossy(&path[..length]);
+        set_text(hwnd, ID_IMPORT_DIR, &value);
+        Ok(())
+    } else {
+        Err("Não foi possível obter a pasta escolhida.".to_string())
+    };
+    CoTaskMemFree(item);
+    result
+}
+
+unsafe fn read_import(hwnd: H) -> Result<(), String> {
+    let dir = text(hwnd, ID_IMPORT_DIR);
+    if dir.trim().is_empty() { return Err("Escolha uma pasta local para importar.".into()) }
+    let report = gui_inspect(dir.trim())?;
+    set_text(hwnd, ID_PROJECT_NAME, &report.project);
+    set_text(hwnd, ID_SERVER_URL, &report.public_url);
+    if let Some(index) = argws_connect_deployer::GUI_FLAVORS.iter()
+        .position(|flavor| *flavor == report.flavor) {
+        SendMessageW(GetDlgItem(hwnd, ID_FLAVOR), CB_SETCURSEL, index, 0);
+    }
+    for (id, name) in [
+        (ID_OPERATIONS, "operations"),
+        (ID_MYSQL, "mysql"),
+        (ID_TRANSCRIPTION, "transcription"), (ID_PUSHER, "pusher"), (ID_SQS, "sqs"),
+    ] {
+        SendMessageW(GetDlgItem(hwnd, id), 0x00f1,
+            usize::from(report.modules.iter().any(|item| item == name)), 0);
+    }
+    set_status(&format!(
+        "Importação local: {} | banco {} | {} módulos | {} segredos reutilizáveis. SSH não utilizado.",
+        report.flavor, report.database_provider, report.modules.len(), report.reused_secrets,
+    ));
+    Ok(())
+}
+
 unsafe fn open_output(hwnd: H) -> Result<(), String> {
     let value = text(hwnd, ID_OUTPUT);
     if value.trim().is_empty() {
@@ -407,30 +460,27 @@ unsafe fn request(hwnd: H) -> Result<GuiGenerateRequest, String> {
     let mut modules = Vec::new();
     for (id, name) in [
         (ID_OPERATIONS, "operations"),
-        (ID_NATS, "nats"),
-        (ID_KAFKA, "kafka"),
-        (ID_EXTENDED, "extended"),
         (ID_MYSQL, "mysql"),
-        (ID_TRACCAR, "traccar"),
         (ID_TRANSCRIPTION, "transcription"),
+        (ID_PUSHER, "pusher"),
+        (ID_SQS, "sqs"),
     ] {
         if checked(hwnd, id) {
             modules.push(name.to_string());
         }
     }
-    let auth = if checked(hwnd, ID_TOKEN_MODE) {
-        "token".to_string()
-    } else {
-        "credentials".to_string()
-    };
     let optional_path = text(hwnd, ID_FROM_ENV);
+    let import_dir = text(hwnd, ID_IMPORT_DIR);
     Ok(GuiGenerateRequest {
         flavor: text(hwnd, ID_FLAVOR),
         modules,
         output: PathBuf::from(output.trim()),
-        from_env: (!optional_path.trim().is_empty()).then(|| PathBuf::from(optional_path.trim())),
-        traccar_auth: auth,
-        traccar_token: text(hwnd, ID_TOKEN).trim().to_string(),
+        from_env: (import_dir.trim().is_empty() && !optional_path.trim().is_empty())
+            .then(|| PathBuf::from(optional_path.trim())),
+        import_dir: (!import_dir.trim().is_empty()).then(|| PathBuf::from(import_dir.trim())),
+        traccar_auth: String::new(),
+        traccar_token: String::new(),
+        traccar_dedicated: false,
         traccar_admin_email: String::new(),
         server_url: text(hwnd, ID_SERVER_URL).trim().to_string(),
         docs_url: text(hwnd, ID_DOCS_URL).trim().to_string(),
@@ -547,28 +597,24 @@ unsafe extern "system" fn procedure(hwnd: H, message: u32, wparam: usize, _lpara
 
             label(hwnd, "Módulos opcionais", 26, 384, 160, 26);
             checkbox(hwnd, ID_OPERATIONS, "Operations", 190, 380, 130);
-            checkbox(hwnd, ID_NATS, "NATS", 330, 380, 100);
-            checkbox(hwnd, ID_KAFKA, "Kafka", 440, 380, 100);
-            checkbox(hwnd, ID_EXTENDED, "Extended", 550, 380, 120);
-            checkbox(hwnd, ID_MYSQL, "MySQL", 680, 380, 100);
-            checkbox(hwnd, ID_TRACCAR, "Traccar", 190, 412, 130);
-            checkbox(hwnd, ID_TRANSCRIPTION, "Transcrição", 330, 412, 145);
+            checkbox(hwnd, ID_MYSQL, "MySQL (alternativo)", 330, 380, 200);
+            checkbox(hwnd, ID_TRANSCRIPTION, "Transcrição cloud", 190, 412, 160);
+            checkbox(hwnd, ID_PUSHER, "Pusher", 360, 412, 130);
+            checkbox(hwnd, ID_SQS, "SQS", 500, 412, 140);
             SendMessageW(GetDlgItem(hwnd, ID_OPERATIONS), 0x00f1, 1, 0);
-            SendMessageW(GetDlgItem(hwnd, ID_TRANSCRIPTION), 0x00f1, 1, 0);
 
-            label(hwnd, "Autenticação Traccar", 26, 454, 160, 26);
-            radio(hwnd, ID_CREDENTIALS, "Credenciais internas (recomendado)", 190, 450, 270);
-            radio(hwnd, ID_TOKEN_MODE, "Token existente", 470, 450, 170);
-            SendMessageW(GetDlgItem(hwnd, ID_CREDENTIALS), 0x00f1, 1, 0);
-            edit(hwnd, ID_TOKEN, "", 650, 450, 178);
-            SendMessageW(GetDlgItem(hwnd, ID_TOKEN), EM_SETREADONLY, 1, 0);
-            checkbox(hwnd, ID_FORCE, "Permitir substituir compose.yaml e .env existentes", 190, 486, 420);
+            label(hwnd, "Traccar externo e credenciais de transcrição cloud: configure no .env privado.", 26, 470, 800, 26);
+            checkbox(hwnd, ID_FORCE, "Permitir substituir compose.yaml e .env existentes", 190, 517, 420);
 
-            button(hwnd, ID_PREPARE, "Preparar stack", 26, 530, 190);
-            button(hwnd, ID_VALIDATE, "Validar pasta", 226, 530, 190);
-            button(hwnd, ID_OPEN, "Abrir pasta", 426, 530, 190);
-            label(hwnd, "A GUI somente prepara e valida arquivos. Ela não executa deploy remoto.", 26, 574, 800, 24);
-            let status = status_box(hwnd, 900, 26, 606, 802, 92);
+            label(hwnd, "Stack para importar", 26, 555, 158, 26);
+            edit(hwnd, ID_IMPORT_DIR, "", 190, 551, 353);
+            button(hwnd, ID_BROWSE_IMPORT, "Escolher...", 554, 551, 116);
+            button(hwnd, ID_READ_IMPORT, "Ler stack", 680, 551, 148);
+            button(hwnd, ID_PREPARE, "Preparar stack", 26, 604, 190);
+            button(hwnd, ID_VALIDATE, "Validar pasta", 226, 604, 190);
+            button(hwnd, ID_OPEN, "Abrir pasta", 426, 604, 190);
+            label(hwnd, "Edite uma stack local preservando credenciais; gere apenas compose.yaml e .env, sem SSH.", 26, 649, 800, 24);
+            let status = status_box(hwnd, 900, 26, 683, 802, 92);
             STATUS.store(status, Ordering::Relaxed);
             0
         }
@@ -583,21 +629,13 @@ unsafe extern "system" fn procedure(hwnd: H, message: u32, wparam: usize, _lpara
                     }
                 }
                 ID_BROWSE => {
-                    if let Err(error) = choose_output(hwnd) {
-                        alert(hwnd, &error);
-                    }
+                    if let Err(error) = choose_output(hwnd) { alert(hwnd, &error); }
                 }
-                ID_CREDENTIALS => {
-                    SendMessageW(GetDlgItem(hwnd, ID_CREDENTIALS), 0x00f1, 1, 0);
-                    SendMessageW(GetDlgItem(hwnd, ID_TOKEN_MODE), 0x00f1, 0, 0);
-                    SendMessageW(GetDlgItem(hwnd, ID_TOKEN), EM_SETREADONLY, 1, 0);
-                    EnableWindow(GetDlgItem(hwnd, ID_TOKEN), 0);
+                ID_BROWSE_IMPORT => {
+                    if let Err(error) = choose_import(hwnd) { alert(hwnd, &error); }
                 }
-                ID_TOKEN_MODE => {
-                    SendMessageW(GetDlgItem(hwnd, ID_CREDENTIALS), 0x00f1, 0, 0);
-                    SendMessageW(GetDlgItem(hwnd, ID_TOKEN_MODE), 0x00f1, 1, 0);
-                    SendMessageW(GetDlgItem(hwnd, ID_TOKEN), EM_SETREADONLY, 0, 0);
-                    EnableWindow(GetDlgItem(hwnd, ID_TOKEN), 1);
+                ID_READ_IMPORT => {
+                    if let Err(error) = read_import(hwnd) { alert(hwnd, &error); }
                 }
                 _ => {}
             }
@@ -640,7 +678,7 @@ pub fn run() {
             0x80000000u32 as i32,
             0x80000000u32 as i32,
             870,
-            750,
+            810,
             null_mut(),
             null_mut(),
             instance,

@@ -10,10 +10,8 @@ Conforme configuração e disponibilidade:
 Webhook
 WebSocket
 RabbitMQ
-NATS
 SQS
 Pusher
-Kafka
 ```
 
 ## Catálogo
@@ -42,6 +40,8 @@ messaging-history.set
 remove.instance
 logout.instance
 ```
+
+Consulte [filtros de números por destino](webhook-phone-filters.md).
 
 ## Recibos de mensagem
 

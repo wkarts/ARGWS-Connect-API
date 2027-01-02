@@ -26,13 +26,7 @@ Sem profiles adicionais, ambas as stacks contêm exatamente:
 
 ## Profiles opcionais
 
-As duas stacks também preservam:
-
-- `nats` → NATS + JetStream;
-- `kafka` → Kafka + Zookeeper;
-- `extended` → NATS + Kafka + Zookeeper.
-
-Esses containers não são criados quando o profile não está habilitado. MySQL não faz parte das stacks oficiais; PostgreSQL é o provider canônico de deployment.
+`operations`, `mysql` e `transcription` são perfis opcionais. PostgreSQL é o padrão; MySQL utiliza schema e migrations próprios. Pusher/SQS e Traccar externo não adicionam containers. Kafka, NATS, ZooKeeper e Traccar interno não podem aparecer nas configurações geradas.
 
 ## Persistência
 
@@ -48,14 +42,7 @@ Core:
 ./volumes/backups
 ```
 
-Profiles opcionais:
-
-```text
-./volumes/nats
-./volumes/kafka
-./volumes/zookeeper/data
-./volumes/zookeeper/log
-```
+MySQL tem volume opcional próprio; preserve volumes antigos de serviços retirados para rollback. Não executar `down -v`.
 
 Named volumes não pertencem ao contrato canônico.
 
@@ -85,11 +72,11 @@ Core e mensageria opcional são consumidos via `ghcr.io/wkarts/*`. O bootstrap i
 
 - root Compose, CloudPanel, Dockge, produção e homologação;
 - core padrão sem profiles;
-- NATS/Kafka/Zookeeper com todos os profiles ativados;
+- ausência de NATS/Kafka/ZooKeeper/Traccar interno em todos os profiles;
 - exatamente uma porta publicada e somente pela API;
 - target interno `8080`;
 - ausência de Manager separado;
-- ausência de MySQL nas stacks canônicas;
+- MySQL opcional sem bloquear PostgreSQL;
 - imagens exclusivamente GHCR;
 - somente bind mounts;
 - ausência de `container_name` fixo;

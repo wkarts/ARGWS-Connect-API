@@ -63,8 +63,4 @@ jobs:
           sync quay.io/minio/minio:latest                    ghcr.io/${OWNER}/argws-connect-minio:latest
 
           # Optional messaging profiles. They consume no runtime resources while disabled.
-          sync docker.io/library/nats:2.10-alpine            ghcr.io/${OWNER}/argws-connect-nats:2.10-alpine
-          sync docker.io/confluentinc/cp-kafka:7.5.0         ghcr.io/${OWNER}/argws-connect-kafka:7.5.0
-          sync docker.io/confluentinc/cp-zookeeper:7.5.0     ghcr.io/${OWNER}/argws-connect-zookeeper:7.5.0
 
-          sync docker.io/traccar/traccar:6.15.3-alpine ghcr.io/${OWNER}/argws-connect-traccar:6.15.3-alpine

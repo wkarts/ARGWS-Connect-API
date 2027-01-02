@@ -29,7 +29,7 @@ function endpoint(value) {
 function normalizedProvider() {
   // Legacy/external providers require an explicit migration. Never relabel
   // a request as local or silently substitute a different engine.
-  const value = String(process.env.SPEECH_PROVIDER || process.env.TRANSCRIPTION_PROVIDER || process.env.TRANSCRIPTION_ENGINE || 'local')
+  const value = String(process.env.SPEECH_PROVIDER || process.env.TRANSCRIPTION_PROVIDER || process.env.TRANSCRIPTION_ENGINE || 'openai')
     .trim()
     .toLowerCase();
   return value;
@@ -37,10 +37,9 @@ function normalizedProvider() {
 
 function loadConfig() {
   const mode = 'pool';
-  const engine = String(process.env.SPEECH_ENGINE || 'whisper.cpp').trim().toLowerCase();
+  const engine = normalizedProvider();
   const queueV2 = (value) => String(value).trim().replace(/(?:\.v2)?$/, '.v2');
-  const model = String(process.env.SPEECH_MODEL || process.env.TRANSCRIPTION_LOCAL_MODEL || 'whisper-base-q5_1').trim();
-  const modelPath = String(process.env.SPEECH_MODEL_PATH || '/models/whisper.cpp/base-q5_1').trim();
+  const model = String(process.env.SPEECH_MODEL || (engine==='google'?'latest_long':'whisper-1')).trim();
   const exchange = String(process.env.RABBITMQ_EXCHANGE_NAME || 'argws_connect').trim();
   const transcriptionQueue = queueV2(process.env.SPEECH_TRANSCRIPTION_QUEUE || process.env.TRANSCRIPTION_QUEUE || 'speech.transcription');
   const dictationQueue = queueV2(process.env.SPEECH_DICTATION_QUEUE || 'speech.dictation');
@@ -96,16 +95,8 @@ function loadConfig() {
     silenceTimeoutMs: integer('DICTATION_SILENCE_TIMEOUT_MS', 1500, 500, 10000),
     local: {
       model,
-      modelPath,
-      revision: String(process.env.SPEECH_MODEL_REVISION || '').trim(),
-      device: String(process.env.SPEECH_DEVICE || process.env.TRANSCRIPTION_LOCAL_DEVICE || 'cpu').trim().toLowerCase(),
-      dtype: String(process.env.SPEECH_DTYPE || process.env.TRANSCRIPTION_LOCAL_DTYPE || 'q5_1').trim().toLowerCase(),
-    },
-    whisper: {
-      binary: String(process.env.SPEECH_WHISPER_CPP_BINARY || '/usr/local/bin/whisper-server').trim(),
-      port: integer('SPEECH_WHISPER_CPP_PORT', 8178, 1024, 65535),
-      modelFile: String(process.env.SPEECH_WHISPER_MODEL_FILE || require('node:path').join(modelPath, model.includes('small') ? 'ggml-small-q5_1.bin' : 'ggml-base-q5_1.bin')).trim(),
-      modelSha256: String(process.env.SPEECH_WHISPER_MODEL_SHA256 || '').trim().toLowerCase(),
+      modelPath: '',
+      revision: String(process.env.SPEECH_MODEL_REVISION || 'cloud:'+engine+':'+model).trim(),
     },
     sourceRetentionSeconds: durationSeconds('TRANSCRIPTION_SOURCE_RETENTION_SECONDS', 0),
     sourceCleanupIntervalSeconds: durationSeconds('TRANSCRIPTION_SOURCE_CLEANUP_INTERVAL_SECONDS', 900, 86_400),
@@ -147,21 +138,13 @@ function validateConfig(config) {
   if (config.mode === 'dictation' && config.queues && config.queue !== config.queues.dictation) {
     throw new Error('Uma operação de ditado precisa consumir SPEECH_DICTATION_QUEUE.');
   }
-  if (config.engine && config.engine !== 'whisper.cpp') {
-    throw new Error('SPEECH_ENGINE deve ser whisper.cpp; o executor Transformers foi removido, sem fallback automático.');
+  if (!['openai','google'].includes(config.provider) || config.engine !== config.provider) {
+    throw new Error('SPEECH_PROVIDER deve ser openai ou google; nenhum fallback offline.');
   }
-  if (config.poolId && !/^[A-Za-z0-9._-]{1,100}$/.test(config.poolId)) {
-    throw new Error('SPEECH_POOL_ID inválido.');
-  }
-  if (!['local'].includes(config.provider)) {
-    throw new Error('SPEECH_PROVIDER=' + config.provider + ' não é compatível com o serviço local. Configure local e SPEECH_ENGINE explicitamente após migrar o provider.');
-  }
-  if (!['cpu'].includes(config.local.device)) {
-    throw new Error('TRANSCRIPTION_LOCAL_DEVICE inválido: ' + config.local.device);
-  }
-  if (!['q5_1', 'q8', 'q4', 'fp32', 'fp16'].includes(config.local.dtype)) {
-    throw new Error('TRANSCRIPTION_LOCAL_DTYPE inválido: ' + config.local.dtype);
-  }
+  if (config.poolId && !/^[A-Za-z0-9._-]{1,100}$/.test(config.poolId)) throw new Error('SPEECH_POOL_ID inválido.');
+  if (config.provider === 'openai' && !process.env.SPEECH_OPENAI_API_KEY) missing.push('SPEECH_OPENAI_API_KEY');
+  if (config.provider === 'google' && !process.env.SPEECH_GOOGLE_SERVICE_ACCOUNT_JSON && !process.env.SPEECH_GOOGLE_SERVICE_ACCOUNT_FILE)
+    missing.push('SPEECH_GOOGLE_SERVICE_ACCOUNT_JSON ou SPEECH_GOOGLE_SERVICE_ACCOUNT_FILE');
   if (missing.length) {
     throw new Error('Configuração do serviço incompleta: ' + missing.join(', '));
   }

@@ -49,7 +49,7 @@ test('RabbitMQ real: legados ociosos estáveis, demanda justa e apenas uma resid
     const models = { transcription: 'fixture-transcription-model', dictation: 'explicit-dictation-model' };
 
     const config = (mode) => ({
-      enabled: true, provider: 'local', engine: 'whisper.cpp', mode, modes: [mode], poolId: namespace,
+      enabled: true, provider: 'openai', engine: 'openai', mode, modes: [mode], poolId: namespace,
       local: { model: models[mode], device: 'cpu', dtype: 'q8' },
       s3: { bucket: 'fixture-audio' }, rabbitmq: { uri, exchange: namespace }, queues,
       globalConcurrency: 1, poolPrefetch: 10, modelIdleTtlSeconds: 300,
@@ -131,7 +131,7 @@ test('RabbitMQ real: legados ociosos estáveis, demanda justa e apenas uma resid
                 else await delay(75);
                 this.lastSuccessfulInferenceAt = new Date().toISOString();
                 return { done: true, result: { text: 'fixture', durationMs: 1000,
-                  effectiveModel: models[mode], engine: 'whisper.cpp', segments: [] } };
+                  effectiveModel: models[mode], engine: 'openai', segments: [] } };
               } finally { activeInferences -= 1; inferRunning = false; }
             },
           };

@@ -17,7 +17,7 @@ class SpeechDeploymentTests(unittest.TestCase):
   self.assertEqual(set(pkg['dependencies']),{'amqplib','minio'})
   self.assertFalse(any('onnxruntime' in k or 'transformers' in k or 'cuda' in k.lower() for k in lock['packages']))
   self.assertNotIn("require('./worker')",(runtime/'src/service.js').read_text())
- def test_all_ten_bases_contain_exactly_one_private_optional_service(self):
+ def test_all_eleven_bases_contain_exactly_one_private_optional_service(self):
   paths=[ROOT/'docker-compose.yaml',ROOT/'docker-compose.dev.yaml']+list((ROOT/'deploy').rglob('*.yaml'))+list((ROOT/'deploy').rglob('*.yml'))
   checked=[]
   for p in paths:
@@ -35,13 +35,15 @@ class SpeechDeploymentTests(unittest.TestCase):
    self.assertEqual(service['cpus'],'${SPEECH_SERVICE_CPUS:-1.00}')
    self.assertEqual(service['pids_limit'],128)
    self.assertTrue(service['read_only']);self.assertTrue(service['init'])
-   self.assertEqual(service['environment']['SPEECH_ENGINE'],'${SPEECH_ENGINE:-whisper.cpp}')
+   self.assertIn('openai',service['environment']['SPEECH_PROVIDER'])
    self.assertEqual(service['environment']['SPEECH_MODEL_KEEP_WARM'],'${SPEECH_MODEL_KEEP_WARM:-false}')
    for other,value in services.items():
     if other != name:self.assertNotIn(name,value.get('depends_on',{}),(p,other))
    api=next(v for k,v in services.items() if k=='api' or k.startswith('api-'))
-   self.assertEqual(api['environment']['SPEECH_ENGINE'],service['environment']['SPEECH_ENGINE'])
-  self.assertEqual(len(checked),10,checked)
+   self.assertNotIn('SPEECH_ENGINE',api['environment'])
+   self.assertFalse(any(':/models' in str(v) for v in api.get('volumes',[]) or []))
+  self.assertEqual(len(checked),11,checked)
+  self.assertIn('deploy/canary/compose.yaml',checked)
   self.assertIn('deploy/fersoft/develop/compose.yaml',checked)
   self.assertIn('deploy/fersoft/production/compose.yaml',checked)
  def test_every_env_example_is_explicitly_opt_in_and_contains_no_worker_keys(self):
@@ -54,11 +56,11 @@ class SpeechDeploymentTests(unittest.TestCase):
    values=dict(line.split('=',1) for line in text.splitlines() if line and not line.startswith('#') and '=' in line)
    if 'SPEECH_ENABLED' not in values:continue
    count+=1
-   for key in ['SPEECH_ENABLED','TRANSCRIPTION_ENABLED','DICTATION_ENABLED','MANAGER_FEATURE_TRANSCRIPTION','SPEECH_MODEL_AUTO_PROVISION']:
+   for key in ['SPEECH_ENABLED','TRANSCRIPTION_ENABLED','DICTATION_ENABLED','MANAGER_FEATURE_TRANSCRIPTION']:
     self.assertEqual(values[key],'false',(p,key))
    self.assertNotIn('transcription',values.get('COMPOSE_PROFILES','').split(','))
-   self.assertEqual(values['SPEECH_ENGINE'],'whisper.cpp')
-   self.assertEqual(values['SPEECH_MODEL'],'whisper-base-q5_1')
+   self.assertEqual(values['SPEECH_PROVIDER'],'openai')
+   self.assertEqual(values['SPEECH_MODEL'],'whisper-1')
   self.assertGreaterEqual(count,13)
  def test_disabled_runtime_opens_no_model_or_network_and_needs_no_dependencies(self):
   # Empty environment plus invalid broker/model prove opt-out before dependency load.
@@ -77,6 +79,18 @@ class SpeechDeploymentTests(unittest.TestCase):
    for service in actual['services'].values():
     if 'environment' in service:
      service['environment']={k:v for k,v in service['environment'].items() if not k.startswith(('SPEECH_','TRANSCRIPTION_','DICTATION_','MANAGER_FEATURE_TRANSCRIPTION'))}
+   if name == 'deploy/canonical/compose.yaml':
+    # Canonical's two published image references were intentionally advanced
+    # from a pruned GHCR tag. Keep the frozen infrastructure baseline unchanged.
+    for env_key, package in (
+     ('ARGWS_CONNECT_API_IMAGE', 'argws-connect-api'),
+     ('ARGWS_CONNECT_DOCS_IMAGE', 'argws-connect-docs'),
+    ):
+     current=f'${{{env_key}:-ghcr.io/wkarts/{package}:1.5.1}}'
+     original=f'${{{env_key}:-ghcr.io/wkarts/{package}:1.3.0}}'
+     matches=[service for service in actual['services'].values() if service.get('image') == current]
+     self.assertEqual(len(matches),1,f'{name}: pinned image {package} missing or duplicated')
+     matches[0]['image']=original
    digest=hashlib.sha256(json.dumps(actual,sort_keys=True,ensure_ascii=True).encode()).hexdigest()
    self.assertEqual(digest,expected,name)
  def test_fersoft_generator_is_reproducible(self):

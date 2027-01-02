@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import yaml
 from pathlib import Path
 from unittest.mock import patch
 
@@ -33,7 +34,7 @@ class EnvironmentTests(unittest.TestCase):
                     'COMPOSE_PROJECT_NAME=customer-stack\nCOMPOSE_PROFILES=nats\n')
         updated = prepare.prepare(original)
         values = prepare.values(updated)
-        self.assertTrue(updated.startswith(original.replace('COMPOSE_PROFILES=nats', 'COMPOSE_PROFILES=nats,operations')))
+        self.assertTrue(updated.startswith(original.replace('COMPOSE_PROFILES=nats', 'COMPOSE_PROFILES=operations')))
         self.assertEqual(values['OPERATIONS_ENABLED'], 'true')
         self.assertEqual(len(values['OPERATIONS_INTERNAL_TOKEN']), 64)
         self.assertEqual(prepare.prepare(updated), updated)
@@ -43,19 +44,19 @@ class EnvironmentTests(unittest.TestCase):
         values = prepare.values(updated)
         self.assertEqual(values['OPERATIONS_ENABLED'], 'false')
         self.assertEqual(values['OPERATIONS_INTERNAL_TOKEN'], 'a' * 64)
-        self.assertEqual(values['COMPOSE_PROFILES'], 'kafka')
-        self.assertEqual(prepare.values(prepare.prepare(updated, enable=True))['COMPOSE_PROFILES'], 'kafka,operations')
+        self.assertEqual(values['COMPOSE_PROFILES'], '')
+        self.assertEqual(prepare.values(prepare.prepare(updated, enable=True))['COMPOSE_PROFILES'], 'operations')
     def test_shell_profile_is_additive_but_not_persisted(self):
         with patch.dict(os.environ, {'COMPOSE_PROFILES': 'extended'}):
             text = prepare.prepare('COMPOSE_PROFILES=nats\n')
             env = prepare.values(text)
-            self.assertEqual(env['COMPOSE_PROFILES'], 'nats,operations')
-            self.assertEqual(prepare.profiles(env), 'nats,operations,extended')
+            self.assertEqual(env['COMPOSE_PROFILES'], 'operations')
+            self.assertEqual(prepare.profiles(env), 'operations')
     def test_optional_service_flags_reconcile_profiles_without_changing_other_settings(self):
         original = ('OPERATIONS_ENABLED=false\nNATS_ENABLED=true\nKAFKA_ENABLED=false\n'
                     'MYSQL_SERVICE_ENABLED=true\nCOMPOSE_PROFILES=operations,kafka\n')
         env = prepare.values(prepare.prepare(original))
-        self.assertEqual(env['COMPOSE_PROFILES'], 'nats,mysql')
+        self.assertEqual(env['COMPOSE_PROFILES'], 'mysql')
         self.assertEqual(env['NATS_ENABLED'], 'true')
         self.assertEqual(env['KAFKA_ENABLED'], 'false')
         self.assertEqual(env['MYSQL_SERVICE_ENABLED'], 'true')
@@ -112,6 +113,7 @@ class EnvironmentTests(unittest.TestCase):
             self.assertIn('    profiles: ["operations"]', text)
             self.assertNotIn('8092:8092', text)
             self.assertNotIn('docker.sock', text)
+            self.assertNotIn('service-control', text)
             self.assertEqual(text.count('  ' + agent + ':\n'), 1)
         for path, api, network in sync.MYSQL_CASES:
             text = outputs[path]
@@ -119,7 +121,8 @@ class EnvironmentTests(unittest.TestCase):
             mysql = 'mysql' + ('-' + suffix if suffix else '')
             self.assertIn('  ' + mysql + ':\n', text)
             self.assertIn('profiles: ["mysql"]', text)
-            self.assertIn('# BEGIN COMPOSE MYSQL VOLUME INIT', text)
+            self.assertIn('service_healthy',text)
+            self.assertNotRegex(text,r'(?m)^  (?:nats|kafka|zookeeper|traccar)(?:-|:)')
             self.assertIn('mysql-volume-init' + ('-' + suffix if suffix else ''), text)
         self.assertFalse(any(Path(path).suffix in {'.py', '.sh', '.cjs'} for path in outputs))
         self.assertFalse(any('full-stack/' in path for path in outputs))
@@ -135,6 +138,8 @@ class EnvironmentTests(unittest.TestCase):
                 continue
             with self.subTest(template=path):
                 env = prepare.values(content)
+                # Repository templates remain opt-in; only a fresh Deployer
+                # wizard may recommend transcription explicitly before export.
                 enabled = False
                 profiles = env['COMPOSE_PROFILES'].split(',')
                 self.assertEqual('transcription' in profiles, enabled)

@@ -46,94 +46,41 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
             folder = ROOT / 'deploy' / 'fersoft' / channel
             self.assertEqual({path.name for path in folder.iterdir() if path.is_file()}, {'compose.yaml', 'env.example'})
 
-    def test_fersoft_production_is_full_stack_selected_by_env(self):
-        environment = env_values(ROOT / 'deploy/fersoft/production/env.example')
-        self.assertEqual(environment['COMPOSE_PROFILES'], 'operations,nats,kafka,mysql,traccar')
-        for key in ('OPERATIONS_ENABLED', 'NATS_ENABLED', 'KAFKA_ENABLED', 'MYSQL_SERVICE_ENABLED', 'TRACCAR_ENABLED'):
-            self.assertEqual(environment[key], 'true', key)
-        for key in ('TRANSCRIPTION_ENABLED', 'SPEECH_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION'):
-            self.assertEqual(environment[key], 'false', key)
-        self.assertEqual(environment['DICTATION_ENABLED'], 'false')
-        self.assertNotIn('SPEECH_TRANSCRIPTION_REPLICAS', environment)
-        self.assertEqual(environment['TRANSCRIPTION_PROVIDER'], 'local')
-        self.assertEqual(environment['TRACCAR_MODE'], 'internal')
-        self.assertNotIn('TRACCAR_PUBLIC_URL', environment)
+    def test_fersoft_production_is_complete_but_optional_by_default(self):
+        environment=env_values(ROOT/'deploy/fersoft/production/env.example')
+        self.assertEqual(environment['COMPOSE_PROFILES'],'operations')
+        self.assertEqual(environment['DATABASE_PROVIDER'],'postgresql')
+        self.assertEqual(environment['TRACCAR_MODE'],'disabled')
+        for key in ('SQS_ENABLED','PUSHER_ENABLED','TRACCAR_ENABLED','TRANSCRIPTION_ENABLED','SPEECH_ENABLED','MANAGER_FEATURE_TRANSCRIPTION','DICTATION_ENABLED','MYSQL_SERVICE_ENABLED'):
+            self.assertEqual(environment[key],'false',key)
+        for key in ('NATS_ENABLED','KAFKA_ENABLED','TRACCAR_INTERNAL_URL','TRACCAR_DATABASE_PASSWORD','TRACCAR_ADMIN_PASSWORD'):
+            self.assertNotIn(key,environment)
+        self.assertEqual(environment['TRANSCRIPTION_PROVIDER'],'openai')
+        self.assertEqual(environment['FINDHUB_MIN_TRACKING_INTERVAL_SECONDS'],'30')
+        services=yaml.safe_load((ROOT/'deploy/fersoft/production/compose.yaml').read_text())['services']
+        suffix='-fersoft-connect-production'
+        expected={'api','docs','postgres','redis','rabbitmq','minio','operations','mysql','mysql-volume-init','transcription-service'}
+        self.assertEqual(set(services),{name+suffix for name in expected})
+        self.assertFalse(any('docker.sock' in str(volume) for service in services.values() for volume in service.get('volumes',[]) or []))
+        for name in ('operations','mysql','mysql-volume-init','transcription-service'):
+            profile='mysql' if name=='mysql-volume-init' else 'transcription' if name=='transcription-service' else name
+            self.assertEqual(services[name+suffix]['profiles'],[profile])
+        self.assertNotIn('profiles',services['postgres'+suffix])
+        self.assertNotIn('ports',services['docs'+suffix])
+        self.assertEqual(services['postgres'+suffix]['volumes'], ['${ARGWS_CONNECT_POSTGRES_DATA_PATH:-./volumes/postgres}:/var/lib/postgresql/data'])
+        self.assertNotIn('TRACCAR_INTERNAL_URL',services['api'+suffix]['environment'])
+        self.assertFalse(any(':/models' in str(v) for v in services['api'+suffix].get('volumes',[]) or []))
+        init=services['mysql-volume-init'+suffix]
+        self.assertEqual(init['restart'],'unless-stopped')
+        self.assertIn('chown --no-dereference --recursive 1001:0',command_text(init))
+        self.assertEqual(services['mysql'+suffix]['depends_on']['mysql-volume-init'+suffix]['condition'],'service_healthy')
 
-        compose = yaml.safe_load((ROOT / 'deploy/fersoft/production/compose.yaml').read_text(encoding='utf-8'))
-        services = compose['services']
-        expected = {
-            'api-fersoft-connect-production', 'docs-fersoft-connect-production',
-            'postgres-fersoft-connect-production', 'redis-fersoft-connect-production',
-            'rabbitmq-fersoft-connect-production', 'minio-fersoft-connect-production',
-            'operations-fersoft-connect-production', 'nats-fersoft-connect-production',
-            'mysql-fersoft-connect-production', 'zookeeper-fersoft-connect-production',
-            'kafka-fersoft-connect-production', 'traccar-fersoft-connect-production',
-            'traccar-postgres-fersoft-connect-production',
-            'traccar-bootstrap-fersoft-connect-production', 'volume-init-fersoft-connect-production',
-            'mysql-volume-init-fersoft-connect-production',
-            'transcription-service-fersoft-connect-production',
-        }
-        self.assertEqual(set(services), expected)
-        self.assertNotIn('ports', services['docs-fersoft-connect-production'])
-        self.assertNotIn('TRACCAR_PUBLIC_URL', services['api-fersoft-connect-production']['environment'])
-        volume_init = services['volume-init-fersoft-connect-production']
-        self.assertEqual(volume_init['profiles'], ['kafka', 'extended'])
-        self.assertEqual(volume_init['restart'], 'unless-stopped')
-        self.assertIn('volume-init-ready', command_text(volume_init))
-        self.assertEqual(
-            services['zookeeper-fersoft-connect-production']['depends_on']['volume-init-fersoft-connect-production']['condition'],
-            'service_healthy',
-        )
-        self.assertEqual(
-            services['kafka-fersoft-connect-production']['depends_on']['volume-init-fersoft-connect-production']['condition'],
-            'service_healthy',
-        )
-        mysql_init = services['mysql-volume-init-fersoft-connect-production']
-        self.assertEqual(mysql_init['profiles'], ['mysql'])
-        self.assertEqual(mysql_init['restart'], 'unless-stopped')
-        self.assertIn('chown --no-dereference --recursive 1001:0', command_text(mysql_init))
-        self.assertEqual(
-            services['mysql-fersoft-connect-production']['depends_on']['mysql-volume-init-fersoft-connect-production']['condition'],
-            'service_healthy',
-        )
-        traccar_postgres = services['traccar-postgres-fersoft-connect-production']
-        primary_postgres = services['postgres-fersoft-connect-production']
-        self.assertNotEqual(primary_postgres['volumes'], traccar_postgres['volumes'])
-        self.assertEqual(
-            primary_postgres['volumes'],
-            ['${ARGWS_CONNECT_POSTGRES_DATA_PATH:-./volumes/postgres}:/var/lib/postgresql/data'],
-        )
-        self.assertEqual(
-            traccar_postgres['volumes'],
-            ['${ARGWS_CONNECT_TRACCAR_DB_PATH:-./volumes/traccar-postgres}:/var/lib/postgresql/data'],
-        )
-        self.assertEqual(traccar_postgres['entrypoint'], ['/bin/bash', '-ec'])
-        self.assertIn('CREATE ROLE traccar LOGIN', command_text(traccar_postgres))
-        self.assertIn('CREATE DATABASE traccar OWNER traccar', command_text(traccar_postgres))
-        self.assertIn('postgres --single', command_text(traccar_postgres))
-        self.assertIn(
-            'ALTER ROLE traccar NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS',
-            command_text(traccar_postgres),
-        )
-        self.assertNotIn('ALTER ROLE traccar PASSWORD', command_text(traccar_postgres))
-        self.assertEqual(
-            traccar_postgres['environment']['TRACCAR_DATABASE_PASSWORD'],
-            '${TRACCAR_DATABASE_PASSWORD:-}',
-        )
-        self.assertTrue(any('/models' in str(volume) for volume in services['api-fersoft-connect-production']['volumes']))
-        self.assertNotIn('speech-dictation-worker-fersoft-connect-production', services)
-        self.assertIn('psql --no-password', ' '.join(traccar_postgres['healthcheck']['test']))
-        self.assertNotIn('pg_isready', ' '.join(traccar_postgres['healthcheck']['test']))
-        bootstrap = services['traccar-bootstrap-fersoft-connect-production']
-        self.assertEqual(bootstrap['restart'], 'unless-stopped')
-        self.assertIn('traccar-bootstrap-ready', command_text(bootstrap))
-
-    def test_develop_transcription_is_opt_in_with_its_compose_profile(self):
+    def test_develop_transcription_is_available_but_not_started_by_default(self):
         environment = env_values(ROOT / 'deploy/develop/env.example')
         profiles = [item.strip() for item in environment['COMPOSE_PROFILES'].split(',') if item.strip()]
         self.assertNotIn('transcription', profiles)
         self.assertEqual(environment['TRANSCRIPTION_ENABLED'], 'false')
-        self.assertEqual(environment['TRANSCRIPTION_PROVIDER'], 'local')
+        self.assertEqual(environment['TRANSCRIPTION_PROVIDER'], 'openai')
         self.assertEqual(environment['SPEECH_ENABLED'], 'false')
         self.assertEqual(environment['MANAGER_FEATURE_TRANSCRIPTION'], 'false')
 
@@ -170,11 +117,12 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
                 self.assertEqual(workers[0]['cgroup_parent'], '${SPEECH_CGROUP_PARENT:-}')
                 self.assertTrue(workers[0]['init'])
                 self.assertEqual(workers[0]['restart'], 'on-failure:3')
-                self.assertFalse(workers[0].get('ports'), 'the native engine must stay inside the worker cgroup')
+                self.assertFalse(workers[0].get('ports'), 'speech requests use the internal queue, not a public port')
+                self.assertIsInstance(workers[0].get('volumes', []), list, 'Docker Compose rejects an explicit null volumes key')
                 self.assertIn('noexec,nosuid,nodev', workers[0]['tmpfs'][0])
-                self.assertEqual(workers[0]['environment']['SPEECH_INFERENCE_THREADS'], '${SPEECH_INFERENCE_THREADS:-1}')
-                self.assertEqual(workers[0]['environment']['SPEECH_ENGINE'], '${SPEECH_ENGINE:-whisper.cpp}')
-                self.assertTrue(any('/models:ro' in str(volume) for volume in workers[0]['volumes']))
+                self.assertNotIn('SPEECH_INFERENCE_THREADS',workers[0]['environment'])
+                self.assertIn('openai', workers[0]['environment']['SPEECH_PROVIDER'])
+                self.assertFalse(any('/models:ro' in str(volume) for volume in workers[0].get('volumes',[]) or []))
                 self.assertFalse([name for name in services if 'dictation-worker' in name])
                 api = next(value for name, value in services.items() if name == 'api' or name.startswith('api-'))
                 for flag in ('SPEECH_ENABLED', 'TRANSCRIPTION_ENABLED', 'MANAGER_FEATURE_TRANSCRIPTION'):
@@ -183,7 +131,7 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
                 self.assertEqual(workers[0]['environment']['DICTATION_ENABLED'], api['environment']['DICTATION_ENABLED'])
                 self.assertEqual(api['environment']['SPEECH_S3_BUCKET_NAME'], '${SPEECH_S3_BUCKET_NAME:-}')
                 self.assertEqual(workers[0]['environment']['SPEECH_S3_BUCKET_NAME'], api['environment']['SPEECH_S3_BUCKET_NAME'])
-                self.assertTrue(any('/models' in str(volume) for volume in api.get('volumes', [])))
+                self.assertFalse(any('/models' in str(volume) for volume in api.get('volumes', []) or []))
                 env = env_values(ROOT / environment_file)
                 enabled = False
                 self.assertEqual('transcription' in env.get('COMPOSE_PROFILES', '').split(','), enabled)
@@ -198,17 +146,14 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
                 self.assertEqual(env['DICTATION_MAX_DURATION_SECONDS'], '60')
                 self.assertEqual(env['DICTATION_JOB_DEADLINE_SECONDS'], '120')
 
-    def test_whisper_canary_is_explicit_and_uses_one_total_cgroup_budget(self):
-        env = env_values(ROOT / 'deploy/speech/canary-whisper-cpp.env.example')
-        self.assertEqual(env['SPEECH_ENGINE'], 'whisper.cpp')
-        self.assertEqual(env['SPEECH_S3_BUCKET_NAME'], '')
-        self.assertEqual(env['SPEECH_MODEL'], 'whisper-base-q5_1')
-        self.assertNotIn('SPEECH_WORKER_MODE', env)
-        self.assertEqual(env['SPEECH_SERVICE_MEMORY'], '1280m')
-        self.assertEqual(env['SPEECH_SERVICE_CPUS'], '1.00')
-        self.assertEqual(env['SPEECH_SERVICE_TMPFS_SIZE'], '128m')
-        self.assertEqual(len(env['SPEECH_WHISPER_MODEL_SHA256']), 64)
-        self.assertNotIn('COMPOSE_PROFILES', env, 'a canary overlay cannot replace the selected installation profiles')
+    def test_cloud_canary_remains_opt_in(self):
+        env=env_values(ROOT/'deploy/canary/env.example')
+        self.assertEqual(env['SPEECH_PROVIDER'],'openai')
+        self.assertEqual(env['SPEECH_MODEL'],'whisper-1')
+        self.assertEqual(env['SPEECH_OPENAI_API_KEY'],'')
+        self.assertEqual(env['SPEECH_GOOGLE_SERVICE_ACCOUNT_JSON'],'')
+        self.assertNotIn('transcription',env['COMPOSE_PROFILES'].split(','))
+        self.assertFalse((ROOT/'deploy/speech/canary-whisper-cpp.env.example').exists())
 
     def test_host_budget_is_opt_in_and_shared_above_container_limits(self):
         override = yaml.safe_load((ROOT / 'deploy/speech/host-budget.compose.yaml').read_text())
@@ -226,11 +171,28 @@ class ComposeEnvOnlyDeploymentTests(unittest.TestCase):
 
     def test_bootstraps_are_inside_images_or_compose_not_host_mounts(self):
         raw = (ROOT / 'deploy/fersoft/production/compose.yaml').read_text(encoding='utf-8')
-        self.assertIn('traccar-bootstrap-fersoft-connect-production:', raw)
+        self.assertNotIn('traccar-bootstrap-fersoft-connect-production:', raw)
         self.assertIn('entrypoint:', raw)
         self.assertNotIn('traccar-bootstrap.cjs', raw)
         self.assertNotIn('/scripts/', raw)
         self.assertNotIn('../', raw)
+
+    def test_postgres_default_and_heavy_services_optional(self):
+        source = load('sync_core_database_env', ROOT / 'scripts/sync-core-database-env.py')
+        for relative, expected in source.generate().items():
+            with self.subTest(path=relative):
+                self.assertEqual((ROOT / relative).read_text(encoding='utf-8'), expected)
+                env = env_values(ROOT / relative)
+                profiles = env['COMPOSE_PROFILES'].split(',')
+                self.assertNotIn('mysql', profiles)
+                self.assertEqual(env['MYSQL_SERVICE_ENABLED'], 'false')
+                for key in ('KAFKA_ENABLED', 'NATS_ENABLED', 'PUSHER_ENABLED', 'SQS_ENABLED'):
+                    if key in env:
+                        self.assertEqual(env[key], 'false', (relative, key))
+                self.assertNotIn('transcription', profiles)
+                self.assertNotIn('traccar', profiles)
+                self.assertEqual(env['TRACCAR_ENABLED'], 'false')
+                self.assertEqual(env['SPEECH_ENABLED'], 'false')
 
     def test_fersoft_generator_is_synchronized(self):
         sync = load('sync_fersoft', ROOT / 'scripts/sync-fersoft-deployments.py')

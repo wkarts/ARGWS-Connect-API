@@ -100,7 +100,7 @@ jobs:
           docker run --rm --network none --read-only --cap-drop ALL \
             --security-opt no-new-privileges --memory 128m --pids-limit 32 \
             -e SPEECH_ENABLED=false connect-transcription-service:ci
-      - uses: ./.github/actions/speech-native-smoke
+      - uses: ./.github/actions/speech-cloud-smoke
         with:
           image: connect-transcription-service:ci
           upload_artifacts: ${{ github.event_name != 'pull_request' }}

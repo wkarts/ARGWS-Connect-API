@@ -38,5 +38,7 @@ printf ',settings:%s' "$(boolean "${MANAGER_FEATURE_SETTINGS-}" "true")" >> "$tm
 printf ',storage:%s' "$(boolean "${MANAGER_FEATURE_STORAGE-}" "true")" >> "$tmp"
 printf ',transcription:%s' "$(boolean "${MANAGER_FEATURE_TRANSCRIPTION-}" "false")" >> "$tmp"
 printf ',dictation:%s' "$(boolean "${DICTATION_ENABLED-}" "false")" >> "$tmp"
+printf ',pusher:%s' "$(boolean "${PUSHER_ENABLED-}" "false")" >> "$tmp"
+printf ',sqs:%s' "$(boolean "${SQS_ENABLED-}" "false")" >> "$tmp"
 printf '})});\n' >> "$tmp"
 mv "$tmp" "$output"

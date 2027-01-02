@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-10-11T17:26:26.496Z",
+  "generatedAt": "2026-12-27T04:56:12.003Z",
   "version": "1.5.1",
-  "sourceDigest": "fb0ea76c7340d0ed3e7579a7f7bec792941a14af28f633867fe9839604d142f5",
+  "sourceDigest": "0f173fa390eb91cab2d7d1eb1328149a039e8e62b84d6b79b5a40d084a7e1b04",
   "operations": [
     {
       "method": "GET",
@@ -855,16 +855,6 @@
     },
     {
       "method": "GET",
-      "path": "/kafka/find/{instanceName}",
-      "source": "src/api/integrations/event/kafka/kafka.router.ts"
-    },
-    {
-      "method": "POST",
-      "path": "/kafka/set/{instanceName}",
-      "source": "src/api/integrations/event/kafka/kafka.router.ts"
-    },
-    {
-      "method": "GET",
       "path": "/label/findLabels/{instanceName}",
       "source": "src/api/routes/label.router.ts"
     },
@@ -932,16 +922,6 @@
       "method": "PUT",
       "path": "/manager-api/v1/storage/policy",
       "source": "src/api/routes/manager-storage.router.ts"
-    },
-    {
-      "method": "GET",
-      "path": "/manager-api/v1/traccar/overview",
-      "source": "src/api/routes/manager-traccar.router.ts"
-    },
-    {
-      "method": "GET",
-      "path": "/manager-api/v1/traccar/status",
-      "source": "src/api/routes/manager-traccar.router.ts"
     },
     {
       "method": "POST",
@@ -1062,16 +1042,6 @@
       "method": "PUT",
       "path": "/n8n/update/{n8nId}/{instanceName}",
       "source": "src/api/integrations/chatbot/n8n/routes/n8n.router.ts"
-    },
-    {
-      "method": "GET",
-      "path": "/nats/find/{instanceName}",
-      "source": "src/api/integrations/event/nats/nats.router.ts"
-    },
-    {
-      "method": "POST",
-      "path": "/nats/set/{instanceName}",
-      "source": "src/api/integrations/event/nats/nats.router.ts"
     },
     {
       "method": "POST",

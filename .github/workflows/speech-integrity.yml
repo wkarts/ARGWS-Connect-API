@@ -125,7 +125,7 @@ jobs:
           build-args: NODE_IMAGE=${{ steps.base.outputs.image }}
           cache-from: type=gha,scope=speech-native-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=speech-native-${{ matrix.arch }}
-      - uses: ./.github/actions/speech-native-smoke
+      - uses: ./.github/actions/speech-cloud-smoke
         with:
           image: speech-native:${{ matrix.arch }}
           upload_artifacts: ${{ github.event_name != 'pull_request' }}

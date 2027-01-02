@@ -1,0 +1,394 @@
+name: ${COMPOSE_PROJECT_NAME:-argws-connect-canary}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+    max-file: "${DOCKER_LOG_MAX_FILE:-5}"
+
+services:
+  api-argws-connect-canary:
+    image: ${ARGWS_CONNECT_API_IMAGE:-ghcr.io/wkarts/argws-connect-api:develop}
+    cpu_shares: 1024
+    stop_grace_period: 120s
+    pull_policy: always
+    container_name: api-argws-connect-canary
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      SPEECH_S3_BUCKET_NAME: ${SPEECH_S3_BUCKET_NAME:-}
+      DICTATION_ENABLED: ${DICTATION_ENABLED:-false}
+      TRACCAR_ENABLED: "${TRACCAR_ENABLED:-false}"
+      TRACCAR_MODE: "${TRACCAR_MODE:-disabled}"
+      TRACCAR_URL: "${TRACCAR_URL:-}"
+      TRACCAR_RECEIVER_URL: "${TRACCAR_RECEIVER_URL:-}"
+      TRACCAR_TOKEN: "${TRACCAR_TOKEN:-}"
+      TRACCAR_ALLOWED_ORIGINS: "${TRACCAR_ALLOWED_ORIGINS:-}"
+      FINDHUB_HISTORY_RETENTION_DAYS: "${FINDHUB_HISTORY_RETENTION_DAYS:-30}"
+      FINDHUB_MAP_TILE_URL: "${FINDHUB_MAP_TILE_URL:-}"
+      FINDHUB_CREDENTIALS_KEY: "${FINDHUB_CREDENTIALS_KEY:-}"
+      FINDHUB_DEFAULT_TRACKING_INTERVAL_SECONDS: "${FINDHUB_DEFAULT_TRACKING_INTERVAL_SECONDS:-60}"
+      FINDHUB_MIN_TRACKING_INTERVAL_SECONDS: "${FINDHUB_MIN_TRACKING_INTERVAL_SECONDS:-30}"
+      FINDHUB_LOCATION_TIMEOUT_MS: "${FINDHUB_LOCATION_TIMEOUT_MS:-30000}"
+      FINDHUB_STORE_POSITION_HISTORY: "${FINDHUB_STORE_POSITION_HISTORY:-false}"
+      FINDHUB_TRACCAR_TIMEOUT_MS: "${FINDHUB_TRACCAR_TIMEOUT_MS:-10000}"
+      MANAGER_FEATURE_TEST_MESSAGE_CONTACTS: ${MANAGER_FEATURE_TEST_MESSAGE_CONTACTS:-true}
+      MANAGER_FEATURE_INSTANCE_TEST_MESSAGE: ${MANAGER_FEATURE_INSTANCE_TEST_MESSAGE:-true}
+      MANAGER_FEATURE_CONVERSATIONS: ${MANAGER_FEATURE_CONVERSATIONS:-true}
+      SERVER_TYPE: http
+      SERVER_PORT: "8080"
+      DOCKER_ENV: "true"
+      DATABASE_MIGRATION_MAX_ATTEMPTS: ${DATABASE_MIGRATION_MAX_ATTEMPTS:-60}
+      DATABASE_MIGRATION_RETRY_SECONDS: ${DATABASE_MIGRATION_RETRY_SECONDS:-2}
+      LOG_QRCODE: ${LOG_QRCODE:-true}
+      SPEECH_ENABLED: ${SPEECH_ENABLED:-${TRANSCRIPTION_ENABLED:-false}}
+      MANAGER_FEATURE_TRANSCRIPTION: ${MANAGER_FEATURE_TRANSCRIPTION:-false}
+      SPEECH_TRANSCRIPTION_QUEUE: ${SPEECH_TRANSCRIPTION_QUEUE:-${TRANSCRIPTION_QUEUE:-speech.transcription}}
+      SPEECH_DICTATION_QUEUE: ${SPEECH_DICTATION_QUEUE:-speech.dictation}
+      TRANSCRIPTION_ENABLED: ${TRANSCRIPTION_ENABLED:-false}
+      TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-openai}
+      TRANSCRIPTION_QUEUE: ${TRANSCRIPTION_QUEUE:-speech.transcription}
+      TRANSCRIPTION_MAX_AUDIO_BYTES: ${TRANSCRIPTION_MAX_AUDIO_BYTES:-26214400}
+      TRANSCRIPTION_SOURCE_RETENTION_SECONDS: ${TRANSCRIPTION_SOURCE_RETENTION_SECONDS:-2592000}
+      TRANSCRIPTION_SOURCE_CLEANUP_INTERVAL_SECONDS: ${TRANSCRIPTION_SOURCE_CLEANUP_INTERVAL_SECONDS:-900}
+      ARGWS_CONNECT_DOCS_INTERNAL_URL: ${ARGWS_CONNECT_DOCS_INTERNAL_URL:-http://docs-argws-connect-canary:8080}
+      ARGWS_CONNECT_DOCS_INTERNAL_BASE_PATH: ${ARGWS_CONNECT_DOCS_INTERNAL_BASE_PATH:-/manager/docs}
+      OPERATIONS_ENABLED: ${OPERATIONS_ENABLED:-false}
+      OPERATIONS_AGENT_URL: ${OPERATIONS_AGENT_URL:-http://operations:8092}
+      OPERATIONS_INTERNAL_TOKEN: ${OPERATIONS_INTERNAL_TOKEN:-}
+      MANAGER_FEATURE_DOCS: ${MANAGER_FEATURE_DOCS:-true}
+      MANAGER_FEATURE_VOICE: ${MANAGER_FEATURE_VOICE:-true}
+      MANAGER_FEATURE_VOICE_EXTENSIONS: ${MANAGER_FEATURE_VOICE_EXTENSIONS:-true}
+      MANAGER_FEATURE_VOICE_QUEUES: ${MANAGER_FEATURE_VOICE_QUEUES:-true}
+      MANAGER_FEATURE_FLOWS: ${MANAGER_FEATURE_FLOWS:-true}
+      MANAGER_FEATURE_AUTOMATIONS: ${MANAGER_FEATURE_AUTOMATIONS:-true}
+      MANAGER_FEATURE_CONTACTS: ${MANAGER_FEATURE_CONTACTS:-true}
+      MANAGER_FEATURE_MESSAGES: ${MANAGER_FEATURE_MESSAGES:-true}
+      MANAGER_FEATURE_USERS: ${MANAGER_FEATURE_USERS:-false}
+      MANAGER_FEATURE_PERMISSIONS: ${MANAGER_FEATURE_PERMISSIONS:-false}
+      MANAGER_FEATURE_AUDIT: ${MANAGER_FEATURE_AUDIT:-false}
+      MANAGER_FEATURE_SECURITY: ${MANAGER_FEATURE_SECURITY:-false}
+      MANAGER_FEATURE_UPDATES: ${MANAGER_FEATURE_UPDATES:-true}
+      MANAGER_FEATURE_SETTINGS: ${MANAGER_FEATURE_SETTINGS:-true}
+    depends_on:
+      postgres-argws-connect-canary:
+        condition: service_healthy
+      redis-argws-connect-canary:
+        condition: service_healthy
+      rabbitmq-argws-connect-canary:
+        condition: service_healthy
+      minio-argws-connect-canary:
+        condition: service_healthy
+      docs-argws-connect-canary:
+        condition: service_healthy
+    ports:
+      - "${ARGWS_CONNECT_BIND_ADDRESS:-127.0.0.1}:${ARGWS_CONNECT_API_HOST_PORT:-38082}:8080"
+    volumes:
+      - ${ARGWS_CONNECT_INSTANCES_DATA_PATH:-./volumes/instances}:/argws-connect/instances
+    networks: [argws-connect-canary-net]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    logging: *default-logging
+
+  mysql-argws-connect-canary:
+    depends_on:
+      mysql-volume-init-argws-connect-canary:
+        condition: service_healthy
+    profiles: ["mysql"]
+    image: ${ARGWS_CONNECT_MYSQL_IMAGE:-ghcr.io/wkarts/argws-connect-mysql:8.0}
+    pull_policy: always
+    container_name: mysql-argws-connect-canary
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-argws_connect_api}
+      MYSQL_USER: ${MYSQL_USERNAME:-argws_connect}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-CHANGE_ME_MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-CHANGE_ME_MYSQL_ROOT_PASSWORD}
+      TZ: ${TZ:-America/Bahia}
+    expose: ["3306"]
+    volumes:
+      - ${ARGWS_CONNECT_MYSQL_DATA_PATH:-./volumes/mysql}:/var/lib/mysql
+    networks:
+      argws-connect-canary-net:
+        aliases: [mysql-argws-connect-canary]
+    healthcheck:
+      test: ['CMD-SHELL', 'MYSQL_PWD="$${MYSQL_ROOT_PASSWORD}" mysqladmin ping -h 127.0.0.1 -u root --silent']
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: "${DOCKER_LOG_MAX_FILE:-5}"
+  transcription-service-argws-connect-canary:
+    scale: 1
+    cgroup_parent: ${SPEECH_CGROUP_PARENT:-}
+    profiles:
+    - transcription
+    image: ${TRANSCRIPTION_SERVICE_IMAGE:-ghcr.io/wkarts/connect-transcription-service:develop}
+    pull_policy: always
+    restart: on-failure:3
+    init: true
+    env_file:
+    - .env
+    environment:
+      DICTATION_JOB_DEADLINE_SECONDS: ${DICTATION_JOB_DEADLINE_SECONDS:-120}
+      DICTATION_MAX_DURATION_SECONDS: ${DICTATION_MAX_DURATION_SECONDS:-60}
+      SPEECH_CONTROL_TIMEOUT_MS: ${SPEECH_CONTROL_TIMEOUT_MS:-10000}
+      SPEECH_CONTROL_PROBE_INTERVAL_MS: ${SPEECH_CONTROL_PROBE_INTERVAL_MS:-2500}
+      SPEECH_DICTATION_WEIGHT: ${SPEECH_DICTATION_WEIGHT:-3}
+      SPEECH_POOL_PREFETCH: ${SPEECH_POOL_PREFETCH:-10}
+      SPEECH_CHUNK_DEADLINE_SECONDS: ${SPEECH_CHUNK_DEADLINE_SECONDS:-180}
+      SPEECH_CHUNK_SECONDS: ${SPEECH_CHUNK_SECONDS:-15}
+      SPEECH_MODEL_IDLE_TTL_SECONDS: ${SPEECH_MODEL_IDLE_TTL_SECONDS:-300}
+      DICTATION_ENABLED: ${DICTATION_ENABLED:-false}
+      SPEECH_S3_BUCKET_NAME: ${SPEECH_S3_BUCKET_NAME:-}
+      TRANSCRIPTION_ENABLED: ${TRANSCRIPTION_ENABLED:-false}
+      SPEECH_ENABLED: ${SPEECH_ENABLED:-${TRANSCRIPTION_ENABLED:-false}}
+      SPEECH_GLOBAL_CONCURRENCY: ${SPEECH_GLOBAL_CONCURRENCY:-1}
+      SPEECH_SHUTDOWN_GRACE_SECONDS: ${SPEECH_SHUTDOWN_GRACE_SECONDS:-90}
+      SPEECH_MAX_DURATION_SECONDS: ${SPEECH_MAX_DURATION_SECONDS:-3600}
+      SPEECH_TRANSCRIPTION_QUEUE: ${SPEECH_TRANSCRIPTION_QUEUE:-${TRANSCRIPTION_QUEUE:-speech.transcription}}
+      SPEECH_DICTATION_QUEUE: ${SPEECH_DICTATION_QUEUE:-speech.dictation}
+      SPEECH_PROVIDER: ${SPEECH_PROVIDER:-${TRANSCRIPTION_PROVIDER:-openai}}
+      TRANSCRIPTION_PROVIDER: ${TRANSCRIPTION_PROVIDER:-openai}
+      TRANSCRIPTION_QUEUE: ${TRANSCRIPTION_QUEUE:-speech.transcription}
+      TRANSCRIPTION_MAX_AUDIO_BYTES: ${TRANSCRIPTION_MAX_AUDIO_BYTES:-26214400}
+      SPEECH_PCM_FAST_PATH: ${SPEECH_PCM_FAST_PATH:-true}
+      SPEECH_SKIP_DIGITAL_SILENCE: ${SPEECH_SKIP_DIGITAL_SILENCE:-true}
+      SPEECH_PREWARM: ${SPEECH_PREWARM:-false}
+      SPEECH_MODEL_KEEP_WARM: ${SPEECH_MODEL_KEEP_WARM:-false}
+      SPEECH_STRIDE_SECONDS: ${SPEECH_STRIDE_SECONDS:-1}
+      SPEECH_DICTATION_CHUNK_SECONDS: ${SPEECH_DICTATION_CHUNK_SECONDS:-5}
+      SPEECH_DICTATION_STRIDE_SECONDS: ${SPEECH_DICTATION_STRIDE_SECONDS:-1}
+    depends_on:
+      api-argws-connect-canary:
+        condition: service_healthy
+      rabbitmq-argws-connect-canary:
+        condition: service_healthy
+      minio-argws-connect-canary:
+        condition: service_healthy
+    read_only: true
+    cap_drop:
+    - ALL
+    security_opt:
+    - no-new-privileges:true
+    mem_limit: ${SPEECH_SERVICE_MEMORY:-1280m}
+    memswap_limit: ${SPEECH_SERVICE_MEMORY:-1280m}
+    stop_grace_period: 105s
+    cpus: ${SPEECH_SERVICE_CPUS:-1.00}
+    pids_limit: 128
+    tmpfs:
+    - /tmp:size=${SPEECH_SERVICE_TMPFS_SIZE:-128m},mode=1777,noexec,nosuid,nodev
+    networks:
+    - argws-connect-canary-net
+    healthcheck:
+      test:
+      - CMD-SHELL
+      - test -f /tmp/transcription-service.ready
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: ${DOCKER_LOG_MAX_FILE:-5}
+  operations-argws-connect-canary:
+    container_name: operations-argws-connect-canary
+    profiles: ["operations"]
+    image: ${ARGWS_CONNECT_API_IMAGE:-ghcr.io/wkarts/argws-connect-api:develop}
+    pull_policy: always
+    restart: unless-stopped
+    entrypoint: ["node", "/argws-connect/operations-agent/server.cjs"]
+    environment:
+      TZ: ${TZ:-America/Bahia}
+      OPERATIONS_INTERNAL_TOKEN: ${OPERATIONS_INTERNAL_TOKEN:-}
+      OPERATIONS_DATA_PATH: /data
+      OPERATIONS_HOT_DAYS: ${OPERATIONS_HOT_DAYS:-3}
+      OPERATIONS_RETENTION_DAYS: ${OPERATIONS_RETENTION_DAYS:-90}
+      OPERATIONS_CHECKS: '[{"service":"api","type":"http","url":"http://api-argws-connect-canary:8080/health"},{"service":"docs","type":"http","url":"http://docs-argws-connect-canary:8080/health"},{"service":"database","type":"tcp","url":"tcp://postgres-argws-connect-canary:5432"},{"service":"cache","type":"tcp","url":"tcp://redis-argws-connect-canary:6379"},{"service":"events","type":"tcp","url":"tcp://rabbitmq-argws-connect-canary:5672"},{"service":"storage","type":"http","url":"http://minio-argws-connect-canary:9000/minio/health/live"}]'
+    expose: ["8092"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 192m
+    cpus: "0.50"
+    pids_limit: 64
+    volumes:
+      - ${ARGWS_CONNECT_OPERATIONS_DATA_PATH:-./volumes/operations}:/data
+    networks:
+      argws-connect-canary-net:
+        aliases: [operations]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8092/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: ${DOCKER_LOG_MAX_SIZE:-20m}
+        max-file: "${DOCKER_LOG_MAX_FILE:-5}"
+
+  docs-argws-connect-canary:
+    image: ${ARGWS_CONNECT_DOCS_IMAGE:-ghcr.io/wkarts/argws-connect-docs:develop}
+    pull_policy: always
+    container_name: docs-argws-connect-canary
+    restart: unless-stopped
+    environment:
+      BASE_PATH: ${ARGWS_CONNECT_DOCS_INTERNAL_BASE_PATH:-/manager/docs}
+      SERVER_URL: ${SERVER_URL:-}
+      API_REFERENCE_CONFIG: >-
+        {"sources":[{"url":"openapi/connect-api.openapi.json","title":"Connect|API REST API","slug":"rest","default":true},{"url":"openapi/findhub.openapi.json","title":"Connect|API Google Find Hub","slug":"findhub"},{"url":"openapi/meta-compatible.openapi.json","title":"Connect|API Meta Compatible","slug":"meta-compatible"},{"url":"openapi/connect-api-events.asyncapi.json","title":"Connect|API Events","slug":"events"}],"theme":"none","layout":"modern","darkMode":false,"showOperationId":true,"modelsSectionLabel":"Schemas","operationTitleSource":"summary","documentDownloadType":"both","showDeveloperTools":"localhost","customCss":".light-mode{--scalar-color-accent:#2563eb;--scalar-background-1:#ffffff;--scalar-background-2:#f7f9fc;--scalar-background-3:#eef3f9;--scalar-color-1:#0f172a;--scalar-color-2:#475569;--scalar-color-3:#64748b;--scalar-border-color:#dbe4ef}.dark-mode{--scalar-color-accent:#2f6df6;--scalar-background-1:#0f172a;--scalar-background-2:#111827;--scalar-background-3:#172033;--scalar-color-1:#f8fafc;--scalar-color-2:#cbd5e1;--scalar-color-3:#94a3b8;--scalar-border-color:#263249}"}
+    ports:
+      - "${ARGWS_CONNECT_BIND_ADDRESS:-127.0.0.1}:${ARGWS_CONNECT_DOCS_HOST_PORT:-38182}:8080"
+    networks: [argws-connect-canary-net]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    logging: *default-logging
+
+  postgres-argws-connect-canary:
+    image: ${ARGWS_CONNECT_POSTGRES_IMAGE:-ghcr.io/wkarts/argws-connect-postgres:15}
+    pull_policy: always
+    container_name: postgres-argws-connect-canary
+    restart: unless-stopped
+    env_file: [.env]
+    command: ["postgres", "-c", "max_connections=${POSTGRES_MAX_CONNECTIONS:-300}", "-c", "listen_addresses=*"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DATABASE:-argws_connect_api}
+      POSTGRES_USER: ${POSTGRES_USERNAME:-argws_connect}
+      TZ: ${TZ:-America/Bahia}
+    expose: ["5432"]
+    volumes:
+      - ${ARGWS_CONNECT_POSTGRES_DATA_PATH:-./volumes/postgres}:/var/lib/postgresql/data
+    networks:
+      argws-connect-canary-net:
+        aliases: [postgres-argws-connect-canary]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+    logging: *default-logging
+
+  redis-argws-connect-canary:
+    image: ${ARGWS_CONNECT_REDIS_IMAGE:-ghcr.io/wkarts/argws-connect-redis:latest}
+    pull_policy: always
+    container_name: redis-argws-connect-canary
+    restart: unless-stopped
+    env_file: [.env]
+    command: ["sh", "-c", "exec redis-server --port 6379 --appendonly yes --requirepass \"$${REDIS_PASSWORD}\""]
+    expose: ["6379"]
+    volumes:
+      - ${ARGWS_CONNECT_REDIS_DATA_PATH:-./volumes/redis}:/data
+    networks:
+      argws-connect-canary-net:
+        aliases: [redis-argws-connect-canary]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 15s
+    logging: *default-logging
+
+  rabbitmq-argws-connect-canary:
+    image: ${ARGWS_CONNECT_RABBITMQ_IMAGE:-ghcr.io/wkarts/argws-connect-rabbitmq:management}
+    pull_policy: always
+    container_name: rabbitmq-argws-connect-canary
+    restart: unless-stopped
+    cpus: "${RABBITMQ_CPUS:-2.00}"
+    mem_limit: ${RABBITMQ_MEMORY:-2g}
+    memswap_limit: ${RABBITMQ_MEMORY:-2g}
+    pids_limit: ${RABBITMQ_PIDS_LIMIT:-256}
+    environment:
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: >-
+        ${RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS:-+S 2:2 +SDcpu 1 +SDio 1 +A 4 -rabbit vm_memory_high_watermark {absolute,${RABBITMQ_MEMORY_WATERMARK_BYTES:-1073741824}}}
+      RABBITMQ_CTL_ERL_ARGS: ${RABBITMQ_CTL_ERL_ARGS:-+S 1:1 +SDcpu 1 +SDio 1 +A 1}
+    env_file: [.env]
+    expose: ["5672", "15672", "15692"]
+    volumes:
+      - ${ARGWS_CONNECT_RABBITMQ_DATA_PATH:-./volumes/rabbitmq}:/var/lib/rabbitmq
+    networks:
+      argws-connect-canary-net:
+        aliases: [rabbitmq-argws-connect-canary]
+    healthcheck:
+      test: ["CMD", "timeout", "${RABBITMQ_HEALTHCHECK_CONNECT_TIMEOUT:-2}", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/5672"]
+      interval: ${RABBITMQ_HEALTHCHECK_INTERVAL:-60s}
+      timeout: ${RABBITMQ_HEALTHCHECK_TIMEOUT:-3s}
+      retries: ${RABBITMQ_HEALTHCHECK_RETRIES:-5}
+      start_period: ${RABBITMQ_HEALTHCHECK_START_PERIOD:-120s}
+    logging: *default-logging
+
+  minio-argws-connect-canary:
+    image: ${ARGWS_CONNECT_MINIO_IMAGE:-ghcr.io/wkarts/argws-connect-minio:latest}
+    pull_policy: always
+    container_name: minio-argws-connect-canary
+    restart: unless-stopped
+    env_file: [.env]
+    command: server /data --console-address ":9001"
+    expose: ["9000", "9001"]
+    volumes:
+      - ${ARGWS_CONNECT_MINIO_DATA_PATH:-./volumes/minio}:/data
+    networks:
+      argws-connect-canary-net:
+        aliases: [minio-argws-connect-canary]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+    logging: *default-logging
+
+  # BEGIN COMPOSE MYSQL VOLUME INIT
+  mysql-volume-init-argws-connect-canary:
+    container_name: mysql-volume-init-argws-connect-canary
+    profiles: ["mysql"]
+    image: ghcr.io/wkarts/argws-connect-node:22-bookworm-slim
+    pull_policy: always
+    restart: unless-stopped
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mkdir -p /prepared/mysql
+        # Percona 8.0 runs as uid 1001. Ownership repair changes metadata only;
+        # it never removes or initializes files in an existing data directory.
+        chown --no-dereference --recursive 1001:0 /prepared/mysql
+        chmod u+rwx /prepared/mysql
+        touch /tmp/mysql-volume-init-ready
+        exec tail -f /dev/null
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/mysql-volume-init-ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    volumes:
+      - ${ARGWS_CONNECT_MYSQL_DATA_PATH:-./volumes/mysql}:/prepared/mysql
+    networks: [argws-connect-canary-net]
+  # END COMPOSE MYSQL VOLUME INIT
+
+networks:
+  argws-connect-canary-net:
+    name: ${ARGWS_CONNECT_NETWORK_NAME:-argws-connect-canary-net}
+    driver: bridge

@@ -22,6 +22,8 @@ export const MANAGER_FEATURE_DEFAULTS = {
   storage: ['MANAGER_FEATURE_STORAGE', true],
   transcription: ['MANAGER_FEATURE_TRANSCRIPTION', false],
   dictation: ['DICTATION_ENABLED', false],
+  pusher: ['PUSHER_ENABLED', false],
+  sqs: ['SQS_ENABLED', false],
 } as const;
 
 export function managerFeatures(env: Record<string, string | undefined> = process.env) {

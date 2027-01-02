@@ -72,7 +72,7 @@ export class FindHubReconciliationDto {
   timeoutMs?: number;
 }
 export class FindHubTraccarConnectionDto {
-  mode: 'disabled' | 'internal' | 'external';
+  mode: 'disabled' | 'external';
   url?: string;
   receiverUrl?: string;
   token?: string;

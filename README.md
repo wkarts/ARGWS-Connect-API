@@ -33,13 +33,13 @@ Connect|API é a API de comunicação e integração multicanal da linha de prod
 - Flowise;
 - N8N;
 - RabbitMQ;
-- NATS;
-- Kafka;
 - Amazon SQS;
 - WebSocket / Socket.IO;
 - S3 / MinIO;
 - Redis;
-- PostgreSQL e MySQL.
+- PostgreSQL (padrão) e MySQL (opcional);
+- Find Hub com integração Traccar externa opcional;
+- Transcrição e ditado opcionais por OpenAI ou Google Cloud.
 
 ## Quick start
 

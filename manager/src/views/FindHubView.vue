@@ -24,6 +24,7 @@ import { useFindHubAvatar } from '@/services/use-findhub-avatar'
 import { applyFindHubUpdate } from '@/services/findhub-live-state'
 import { connect } from '@/services/connect'
 import { friendlyError } from '@/services/errors'
+import { featureEnabled } from '@/config/runtime'
 import { findHubPath, isFindHub } from '@/services/findhub-channel'
 const route = useRoute(), router = useRouter()
 const id = computed(() => String(route.params.id))
@@ -93,16 +94,16 @@ const linked = computed(() => auth.value?.linked === true)
 const authRequiresRenewal = computed(() => linked.value && auth.value?.state === 'AUTH_REQUIRED')
 const trackingCount = computed(() => devices.value.filter(d => d.trackingEnabled).length)
 const editor = ref<any>(null)
-const eventTransports = ['webhook','websocket','rabbitmq','nats','sqs','kafka','pusher'] as const
+const eventTransports = ['webhook','websocket','rabbitmq','sqs','pusher'] as const
 const eventTransport = computed<InstanceConfigKey>(() => eventTransports.includes(route.query.transport as any) ? route.query.transport as InstanceConfigKey : 'webhook')
 const navigation = computed(() => [
   { key:'dispositivos', label:'Dispositivos', icon:'channels', description:'Catálogo e localização dos dispositivos desta conta.' },
   { key:'mapa', label:'Mapa em tempo real', icon:'location', description:'Posições recebidas e acompanhamento da movimentação.' },
   { key:'configuracao', label:'Rastreamento', icon:'settings', description:'Intervalo, timeout, histórico e retenção.' },
   { key:'historico', label:'Histórico', icon:'list', description:'Consultar as posições armazenadas por período.' },
-  { key:'integracoes', label:'Traccar', icon:'workflow', description:'Conexão com o serviço interno ou externo.' },
+  ...(featureEnabled('traccar', false) ? [{ key:'integracoes', label:'Traccar', icon:'workflow', description:'Conexão com o serviço externo.' }] : []),
   ...(protocolInventory.value ? [{ key:'protocol-lab', label:'Protocol Lab', icon:'workflow', description:'Capturas, requests, schemas e pacotes forenses do Find Hub.' }] : []),
-  ...eventTransports.map(transport => ({ key:'eventos', transport, label:({webhook:'Webhooks',websocket:'WebSocket',rabbitmq:'RabbitMQ',nats:'NATS',sqs:'SQS',kafka:'Kafka',pusher:'Pusher'})[transport], icon:'workflow', description:'Entrega de eventos de localização.' })),
+  ...eventTransports.filter(transport => !['pusher','sqs'].includes(transport) || featureEnabled(transport, false)).map(transport => ({ key:'eventos', transport, label:({webhook:'Webhooks',websocket:'WebSocket',rabbitmq:'RabbitMQ',sqs:'SQS',pusher:'Pusher'})[transport], icon:'workflow', description:'Entrega de eventos de localização.' })),
 ])
 const activeNavigation = computed(() => navigation.value.find(item => item.key === section.value && (!('transport' in item) || item.transport === eventTransport.value)))
 const editableSection = computed(() => ['configuracao','integracoes','eventos'].includes(section.value))
@@ -298,7 +299,7 @@ onBeforeUnmount(() => { sequence++; stopStream() })
         <button class="btn primary" :disabled="!connected" @click="showTracking()"><AppIcon name="location" :size="16"/>Rastrear em tempo real</button>
         <button class="btn ghost" :disabled="busy" @click="load"><AppIcon name="refresh" :size="16"/>Atualizar</button>
         <button class="btn ghost" @click="router.push(findHubPath(id,'dispositivos'))">Dispositivos</button>
-        <button class="btn ghost" @click="router.push(findHubPath(id,'integracoes'))">Integrações</button>
+        <button v-if="featureEnabled('traccar',false)" class="btn ghost" @click="router.push(findHubPath(id,'integracoes'))">Traccar</button>
         <button class="btn ghost" @click="router.push(findHubPath(id,'configuracao'))">Configurações</button>
         <button class="btn ghost" :disabled="busy" @click="confirm='disconnect'">Desvincular Google</button>
       </template>
@@ -339,7 +340,7 @@ onBeforeUnmount(() => { sequence++; stopStream() })
         <FindHubBrowserAuth v-else-if="!connected" :key="id" class="top-gap" :instance-id="id" :initial-email="auth?.email" @connected="load" />
         <div v-else class="instance-shortcuts top-gap">
           <button class="shortcut-card" @click="router.push(findHubPath(id,'dispositivos'))"><span><AppIcon name="channels" :size="22"/></span><div><strong>Dispositivos e localização</strong><small>Catálogo, mapa em tempo real e histórico.</small></div><AppIcon name="arrow" :size="18"/></button>
-          <button class="shortcut-card" @click="router.push(findHubPath(id,'integracoes'))"><span><AppIcon name="workflow" :size="22"/></span><div><strong>Conexões e eventos</strong><small>Traccar, Webhooks, WebSocket e filas de eventos.</small></div><AppIcon name="arrow" :size="18"/></button>
+          <button class="shortcut-card" @click="router.push(findHubPath(id,featureEnabled('traccar',false)?'integracoes':'eventos'))"><span><AppIcon name="workflow" :size="22"/></span><div><strong>Conexões e eventos</strong><small>Webhooks, WebSocket e transportes habilitados.</small></div><AppIcon name="arrow" :size="18"/></button>
         </div>
         <div class="danger-zone"><div><strong>Conta Google e dados locais</strong><p>Desvincular remove somente as credenciais Google e encerra a conexão. Dispositivos, histórico, rastreamento, configurações e vínculos locais permanecem preservados para reconexão. Somente “Excluir instância” remove definitivamente os dados locais.</p></div><div class="toolbar"><button class="btn ghost" :disabled="busy" @click="confirm='disconnect'">Desvincular conta Google</button><button class="btn danger" :disabled="busy" @click="confirm='delete'">Excluir instância</button></div></div>
       </template>
@@ -423,7 +424,7 @@ onBeforeUnmount(() => { sequence++; stopStream() })
       </PanelCard>
       <FindHubProtocolLab v-else-if="section==='protocol-lab' && protocolInventory" :key="id" :instance-id="id" :devices="devices" :connected="connected" :inventory="protocolInventory" :timeout-ms="snapshot?.settings?.timeoutMs" />
       <PanelCard v-else-if="section==='protocol-lab'" title="Protocol Lab indisponível" description="O laboratório está desabilitado nesta instalação. Em develop use FINDHUB_PROTOCOL_LAB_ENABLED=true; em produção mantenha false/auto para ocultar também os endpoints." />
-      <FindHubTraccarConnection ref="editor" header-actions v-else-if="section==='integracoes'" :key="id" :instance-id="id" :devices="devices" />
+      <FindHubTraccarConnection ref="editor" header-actions v-else-if="section==='integracoes' && featureEnabled('traccar',false)" :key="id" :instance-id="id" :devices="devices" />
       <FindHubEvents ref="editor" header-actions :transport="eventTransport" v-else-if="section==='eventos'" :key="id+eventTransport" :instance-id="id" />
     </template>
       </section>

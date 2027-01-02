@@ -3,6 +3,13 @@ import { v4 } from 'uuid';
 
 import { EventController } from '../event.controller';
 
+const phoneNumbers: JSONSchema7 = {
+  type: 'array',
+  maxItems: 100,
+  uniqueItems: true,
+  items: { type: 'string', maxLength: 40 },
+};
+
 export const webhookSchema: JSONSchema7 = {
   $id: v4(),
   type: 'object',
@@ -15,6 +22,7 @@ export const webhookSchema: JSONSchema7 = {
         headers: { type: 'object' },
         byEvents: { type: 'boolean' },
         base64: { type: 'boolean' },
+        phoneNumbers,
         events: {
           type: 'array',
           minItems: 0,
@@ -34,6 +42,7 @@ export const webhookSchema: JSONSchema7 = {
               url: { type: 'string', maxLength: 500 },
               headers: { type: 'object', additionalProperties: { type: 'string' } },
               byEvents: { type: 'boolean' },
+              phoneNumbers,
               events: { type: 'array', items: { type: 'string', enum: EventController.events } },
             },
             required: ['enabled', 'url'],

@@ -96,6 +96,15 @@ model StorageCleanupPolicy {
   updatedAt             DateTime  @updatedAt @db.Timestamp
 }
 
+model ManagerOptionalServiceSetting {
+  service        String   @id @db.VarChar(32)
+  enabled        Boolean  @default(false)
+  pendingDisable Boolean  @default(false)
+  version        Int      @default(1)
+  createdAt DateTime @default(now()) @db.Timestamp
+  updatedAt DateTime @updatedAt @db.Timestamp
+}
+
 model ManagerEmbeddingSetting {
   id             Int      @id
   configured     Boolean  @default(false)
@@ -259,6 +268,7 @@ model Webhook {
   events          Json?     @db.JsonB
   webhookByEvents Boolean?  @default(false) @db.Boolean
   webhookBase64   Boolean?  @default(false) @db.Boolean
+  phoneNumbers Json?
   additionalTargets Json?    @db.JsonB
   createdAt       DateTime? @default(now()) @db.Timestamp
   updatedAt       DateTime  @updatedAt @db.Timestamp
